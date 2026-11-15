@@ -20,7 +20,7 @@
 #include "mem_section.h"
 #ifdef PKG_XIAOZHI_USING_AEC
     #include "webrtc/common_audio/vad/include/webrtc_vad.h"
-    #include "sifli_resample.h"
+    #include "xz_resample.h"
 #endif
 #include "bts2_app_inc.h"
 #include "ble_connection_manager.h"
@@ -92,7 +92,7 @@ typedef struct
     audio_client_t mic;
 #if PKG_XIAOZHI_USING_AEC
     struct rt_ringbuffer    *rb_vad_cache;
-    sifli_resample_t *resample;
+    xz_resample_t *resample;
     VadInst *handle;
     int voice_state;
     uint32_t voice_start_times;
@@ -105,6 +105,7 @@ typedef struct
     rt_slist_t downlink_decode_busy;
     rt_slist_t downlink_decode_idle;
     bool vad_enabled;
+    volatile bool need_spk_reset;
 } xz_audio_t;
 
 // 可复用函数

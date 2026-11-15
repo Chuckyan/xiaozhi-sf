@@ -42,7 +42,13 @@
 
 #define MAX_WSOCK_HDR_LEN 4096
 #define WEBSOC_RECONNECT 4
-#define SPEAKING_THRESHOLD_MS (15 * 60 * 1000) // 小智讲话时间阈值（15分钟）
+// 下行重采样已切换为64位整数相位累加器(xz_resample)，不再需要定时强制重建音频管线兜底
+#ifndef XZ_ENABLE_PERIODIC_REINIT
+    #define XZ_ENABLE_PERIODIC_REINIT 0
+#endif
+#if XZ_ENABLE_PERIODIC_REINIT
+    #define SPEAKING_THRESHOLD_MS (15 * 60 * 1000) // 小智讲话时间阈值（15分钟）
+#endif
 
 extern BOOL g_pan_connected;
 extern xz_audio_t *thiz;
@@ -100,9 +106,11 @@ typedef struct
 
 static activation_context_t g_activation_context;
 static websocket_context_t g_websocket_context;
+#if XZ_ENABLE_PERIODIC_REINIT
 static rt_tick_t g_speaking_start_tick = 0; // 讲话开始时间
 static rt_tick_t g_total_speaking_time = 0; // 累计讲话时间
 static bool g_is_speaking = false;          // 是否正在讲话
+#endif
 
 void parse_helLo(const u8_t *data, u16_t len);
 
@@ -545,13 +553,16 @@ void parse_helLo(const u8_t *data, u16_t len)
                 xz_speaker(1); // 打开扬声器
                 xiaozhi_ui_chat_status("讲话中...");
 
+#if XZ_ENABLE_PERIODIC_REINIT
                 // 开始累计讲话时间
                 g_is_speaking = true;
                 g_speaking_start_tick = rt_tick_get();
+#endif
             }
         }
         else if (strcmp(state, "stop") == 0)
         {
+#if XZ_ENABLE_PERIODIC_REINIT
             // 计算本次讲话时间并累加
             if (g_is_speaking)
             {
@@ -563,16 +574,17 @@ void parse_helLo(const u8_t *data, u16_t len)
 
                 rt_kprintf("xiaozhi total_speaking_time: %d ticks\n",
                            g_total_speaking_time);
-                // 检查是否达到5分钟阈值
+                // 检查是否达到阈值
                 if (g_total_speaking_time >=
                     rt_tick_from_millisecond(SPEAKING_THRESHOLD_MS))
                 {
-                    rt_kprintf("Speaking time reached 5 minutes, "
+                    rt_kprintf("Speaking time reached threshold, "
                                "reinitializing audio\n");
                     g_total_speaking_time = 0; // 重置累计时间
                     xiaozhi_ui_reinit_audio();
                 }
             }
+#endif
 
             web_g_state = kDeviceStateIdle;
             xz_speaker(0); // 关闭扬声器

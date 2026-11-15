@@ -51,10 +51,15 @@ static const char *hello_message =
 
 static const char *mode_str[] = {"auto", "manual", "realtime"};
 
+#ifndef XZ_ENABLE_PERIODIC_REINIT
+    #define XZ_ENABLE_PERIODIC_REINIT 0
+#endif
+#if XZ_ENABLE_PERIODIC_REINIT
 static rt_tick_t g_speaking_start_tick = 0;  // 讲话开始时间
 static rt_tick_t g_total_speaking_time = 0;  // 累计讲话时间
 static bool g_is_speaking = false;           // 是否正在讲话
 #define SPEAKING_THRESHOLD_MS (5 * 60 * 1000) // 5分钟阈值 (毫秒)
+#endif
 
 void my_mqtt_incoming_publish_cb(void *arg, const char *topic, u32_t tot_len);
 void my_mqtt_incoming_data_cb(void *arg, const u8_t *data, u16_t len,
@@ -227,14 +232,16 @@ void my_mqtt_incoming_data_cb(void *arg, const u8_t *data, u16_t len,
                 xz_speaker(1);
                 xiaozhi_ui_chat_status("讲话中...");
 
+#if XZ_ENABLE_PERIODIC_REINIT
                 // 开始累计讲话时间
                 g_is_speaking = true;
                 g_speaking_start_tick = rt_tick_get();
+#endif
             }
         }
         else if (strcmp(state, "stop") == 0)
         {
-
+#if XZ_ENABLE_PERIODIC_REINIT
              // 计算本次讲话时间并累加
             if (g_is_speaking) 
             {
@@ -252,6 +259,7 @@ void my_mqtt_incoming_data_cb(void *arg, const u8_t *data, u16_t len,
                     xiaozhi_ui_reinit_audio();     // 重新初始化音频
                 }
             }
+#endif
             mqtt_g_state = kDeviceStateIdle;
             xz_speaker(0);
             xiaozhi_ui_chat_status("待命中...");

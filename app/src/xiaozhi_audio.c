@@ -23,7 +23,7 @@
 #include "mem_section.h"
 #ifdef PKG_XIAOZHI_USING_AEC
     #include "webrtc/common_audio/vad/include/webrtc_vad.h"
-    #include "sifli_resample.h"
+    #include "xz_resample.h"
 #endif
 #include "bts2_app_inc.h"
 #include "ble_connection_manager.h"
@@ -51,10 +51,12 @@
 #define XZ_EVENT_SPK_TX (1 << 1)
 #define XZ_EVENT_DOWNLINK (1 << 2)
 #define XZ_EVENT_EXIT (1 << 3)
+#define XZ_EVENT_SPK_RESET (1 << 4)
 #define MQTT_RECONNECT 12
 
 #define XZ_EVENT_ALL                                                           \
-    (XZ_EVENT_MIC_RX | XZ_EVENT_SPK_TX | XZ_EVENT_DOWNLINK | XZ_EVENT_EXIT)
+    (XZ_EVENT_MIC_RX | XZ_EVENT_SPK_TX | XZ_EVENT_DOWNLINK | XZ_EVENT_EXIT |   \
+     XZ_EVENT_SPK_RESET)
 
 #define VOICE_STATE_IDLE 0
 #define VOICE_STATE_WAIT_SPEAKING 1
@@ -251,8 +253,9 @@ static void xz_mic_dsp_process(int16_t *pcm, uint32_t samples, int is_speech)
     for (uint32_t i = 0; i < samples; i++)
     {
         int32_t x = (int32_t)pcm[i];
-        // 1. 80Hz HPF (Q15定点数切除DC偏置与<80Hz低频风噪/震动噪)
-        int32_t y = (31768 * (g_mic_hpf_y + x - g_mic_hpf_x)) >> 15;
+        // 1. 80Hz HPF (64位累加防突发大信号溢出，Q15定点数切除DC偏置与<80Hz低频风噪/震动噪)
+        int64_t acc = (int64_t)31768 * ((int64_t)g_mic_hpf_y + x - g_mic_hpf_x);
+        int32_t y = (int32_t)(acc >> 15);
         g_mic_hpf_x = x;
         g_mic_hpf_y = y;
 
@@ -541,6 +544,17 @@ static xz_biquad_int_t g_xz_eq[4] = {
     { 18710,   6859,   3656,   9123,   3718, 0, 0, 0, 0}
 };
 
+static void xz_audio_eq_reset(void)
+{
+    for (int i = 0; i < 4; i++)
+    {
+        g_xz_eq[i].x1 = 0;
+        g_xz_eq[i].x2 = 0;
+        g_xz_eq[i].y1 = 0;
+        g_xz_eq[i].y2 = 0;
+    }
+}
+
 static inline int16_t xz_soft_clip_int(int32_t in)
 {
     if (in > 28000) in = 28000 + (in - 28000) / 2;
@@ -589,8 +603,13 @@ static void audio_write_and_wait(xz_audio_t *thiz, uint8_t *data,
     uint32_t bytes;
     if (thiz->resample)
     {
-        bytes = sifli_resample_process(thiz->resample, (int16_t *)data, data_len, 0);
-        data = (uint8_t *)sifli_resample_get_output(thiz->resample);
+        bytes = xz_resample_process(thiz->resample, (const int16_t *)data,
+                                    data_len, 0);
+        if (bytes == 0)
+        {
+            return;
+        }
+        data = (uint8_t *)xz_resample_get_output(thiz->resample);
         data_len = bytes;
     }
 #endif
@@ -660,6 +679,34 @@ static void xz_opus_thread_entry(void *p)
         if (evt & XZ_EVENT_EXIT)
         {
             break;
+        }
+        if ((evt & XZ_EVENT_SPK_RESET) || thiz->need_spk_reset)
+        {
+            bool do_reset = false;
+            rt_enter_critical();
+            if (thiz->need_spk_reset)
+            {
+                thiz->need_spk_reset = false;
+                do_reset = true;
+            }
+            rt_exit_critical();
+
+            if (do_reset)
+            {
+                // 在音频线程内部安全重置，避免与解码/滤波/重采样并发竞争
+                xz_audio_eq_reset();
+                if (thiz->decoder)
+                {
+                    opus_decoder_ctl(thiz->decoder, OPUS_RESET_STATE);
+                }
+#if PKG_XIAOZHI_USING_AEC
+                if (thiz->resample)
+                {
+                    xz_resample_reset(thiz->resample);
+                }
+#endif
+                last_decoded_sequence = 0;
+            }
         }
         if ((evt & XZ_EVENT_MIC_RX) && thiz->is_rx_enable)
         {
@@ -923,16 +970,7 @@ void xz_mic_close(xz_audio_t *thiz)
 
 void xz_speaker_open(xz_audio_t *thiz)
 {
-    // 每次 speaker 开启时重置所有 DSP 滤波器状态，防止跨对话残留
-    for (int i = 0; i < 4; i++)
-    {
-        g_xz_eq[i].x1 = 0; g_xz_eq[i].x2 = 0;
-        g_xz_eq[i].y1 = 0; g_xz_eq[i].y2 = 0;
-    }
-    g_mic_hpf_x = 0;
-    g_mic_hpf_y = 0;
-
-    // 清空下行队列中的历史残留帧，确保新对话完全从第1帧开始
+    // 清空下行队列中的历史残留帧，并通过事件让音频线程安全重置解码器/EQ/重采样相位与序列号
     rt_enter_critical();
     rt_slist_t *node;
     while ((node = rt_slist_first(&thiz->downlink_decode_busy)) != RT_NULL)
@@ -940,19 +978,21 @@ void xz_speaker_open(xz_audio_t *thiz)
         rt_slist_remove(&thiz->downlink_decode_busy, node);
         rt_slist_append(&thiz->downlink_decode_idle, node);
     }
+    thiz->need_spk_reset = true;
+#if PKG_XIAOZHI_USING_AEC
+    g_xz_context.remote_sequence = 0;
+    thiz->is_tx_enable = 1;
+#endif
     rt_exit_critical();
 
-    // 重置 Opus 解码器状态，准备新对话干净的 LPC 预测流
-    if (thiz->decoder)
+    if (thiz->event)
     {
-        opus_decoder_ctl(thiz->decoder, OPUS_RESET_STATE);
+        rt_event_send(thiz->event, XZ_EVENT_SPK_RESET);
     }
 
 #if PKG_XIAOZHI_USING_AEC
     LOG_I("speaker on");
     xiaozhi_ui_chat_status("\u8bb2\u8bdd\u4e2d...");
-    g_xz_context.remote_sequence = 0;
-    thiz->is_tx_enable = 1;
 #else
     if (!thiz->speaker)
     {
@@ -1056,7 +1096,7 @@ void xz_audio_decoder_encoder_open(uint8_t is_websocket)
         thiz->speaker = thiz->mic;
         thiz->is_rx_enable = 1; // 麦克风常开
         thiz->is_tx_enable = 1;
-        thiz->resample = sifli_resample_open(1, 24000, 16000);
+        thiz->resample = xz_resample_open(1, 24000, 16000);
         RT_ASSERT(thiz->resample);
         ret = WebRtcVad_Create(&thiz->handle);
         RT_ASSERT(!ret);
@@ -1147,13 +1187,22 @@ void xz_audio_decoder_encoder_close(void)
         }
     }
 #if PKG_XIAOZHI_USING_AEC
-    rt_ringbuffer_destroy(thiz->rb_vad_cache);
-    sifli_resample_close(thiz->resample);
-    audio_close(thiz->mic);
-    thiz->mic = NULL;
+    if (thiz->rb_vad_cache)
+    {
+        rt_ringbuffer_destroy(thiz->rb_vad_cache);
+        thiz->rb_vad_cache = NULL;
+    }
+    if (thiz->resample)
+    {
+        xz_resample_close(thiz->resample);
+        thiz->resample = NULL;
+    }
+    if (thiz->mic)
+    {
+        audio_close(thiz->mic);
+        thiz->mic = NULL;
+    }
     thiz->speaker = NULL;
-    thiz->rb_vad_cache = NULL;
-    thiz->resample = NULL;
     if (thiz->handle)
     {
         WebRtcVad_Free(thiz->handle);
@@ -1180,22 +1229,25 @@ void xz_audio_decoder_encoder_close(void)
 void reinit_audio()
 {
     xz_audio_t *thiz = &xz_audio;
-    // 重置全局 static DSP 状态，防止 reinit 后残留数值漂移
-    for (int i = 0; i < 4; i++)
-    {
-        g_xz_eq[i].x1 = 0; g_xz_eq[i].x2 = 0;
-        g_xz_eq[i].y1 = 0; g_xz_eq[i].y2 = 0;
-    }
+    uint8_t was_websocket = thiz->is_websocket;
+    bool was_tx_enable = thiz->is_tx_enable;
+
+    xz_speaker_close(thiz);
+    xz_aec_mic_close(thiz);
+    xz_audio_decoder_encoder_close();
+
+    // 音频线程和采集/播放流全部关闭后再清零静态滤波器状态
+    xz_audio_eq_reset();
     g_mic_hpf_x = 0;
     g_mic_hpf_y = 0;
 
-    xz_aec_mic_close(thiz);
-    xz_speaker_close(thiz);
-    xz_audio_decoder_encoder_close();
-    // 重新打开音频解码器和编码器
-    xz_audio_decoder_encoder_open(1);
+    // 保留原协议标志（MQTT=0 / WebSocket=1），重新打开音频编码器和解码器
+    xz_audio_decoder_encoder_open(was_websocket);
     xz_aec_mic_open(thiz);
-    xz_speaker_open(thiz);
+    if (was_tx_enable)
+    {
+        xz_speaker_open(thiz);
+    }
 }
 
 void xz_audio_downlink(uint8_t *data, uint32_t size, uint32_t *aes_value,
