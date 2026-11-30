@@ -483,20 +483,34 @@ void parse_helLo(const u8_t *data, u16_t len)
         return;
     }
 
-    char *type = cJSON_GetObjectItem(root, "type")->valuestring;
+    char *type = xz_json_get_string(root, "type");
+    if (!type)
+    {
+        rt_kprintf("Missing or invalid JSON type\n");
+        cJSON_Delete(root);
+        return;
+    }
     rt_kprintf("type = %s\n", type);
     if (strcmp(type, "hello") == 0)
     {
-        char *session_id = cJSON_GetObjectItem(root, "session_id")->valuestring;
-        rt_kprintf("session_id = %s\n", session_id);
+        char *session_id = xz_json_get_string(root, "session_id");
         cJSON *audio_param = cJSON_GetObjectItem(root, "audio_params");
-        char *sample_rate =
-            cJSON_GetObjectItem(audio_param, "sample_rate")->valuestring;
-        char *duration =
-            cJSON_GetObjectItem(audio_param, "duration")->valuestring;
-        g_xz_ws.sample_rate = atoi(sample_rate);
-        g_xz_ws.frame_duration = atoi(duration);
-        strncpy(g_xz_ws.session_id, session_id, 9);
+        if (session_id)
+        {
+            rt_kprintf("session_id = %s\n", session_id);
+            memset(g_xz_ws.session_id, 0, sizeof(g_xz_ws.session_id));
+            rt_snprintf((char *)g_xz_ws.session_id,
+                        sizeof(g_xz_ws.session_id), "%s", session_id);
+        }
+        g_xz_ws.sample_rate =
+            xz_json_get_uint(audio_param, "sample_rate",
+                             g_xz_ws.sample_rate ? g_xz_ws.sample_rate : 24000);
+        uint32_t duration = xz_json_get_uint(audio_param, "duration", 0);
+        if (duration == 0)
+        {
+            duration = xz_json_get_uint(audio_param, "frame_duration", 60);
+        }
+        g_xz_ws.frame_duration = duration;
         web_g_state = kDeviceStateIdle;
 
         rt_kprintf("exit sniff mode\n");
@@ -530,19 +544,30 @@ void parse_helLo(const u8_t *data, u16_t len)
     }
     else if (strcmp(type, "stt") == 0)
     {
-        char *txt = cJSON_GetObjectItem(root, "text")->valuestring;
-        xiaozhi_ui_chat_output(txt);
+        char *txt = xz_json_get_string(root, "text");
+        if (txt)
+        {
+            xiaozhi_ui_chat_output(txt);
+        }
         last_listen_tick = rt_tick_get();
         web_g_state = kDeviceStateSpeaking;
         xz_speaker(1);
     }
     else if (strcmp(type, "tts") == 0)
     {
-        char *txt = cJSON_GetObjectItem(root, "text")->valuestring;
-        rt_kprintf(txt);
-        rt_kprintf("--\r\n");
+        char *txt = xz_json_get_string(root, "text");
+        if (txt)
+        {
+            rt_kprintf("%s--\r\n", txt);
+        }
 
-        char *state = cJSON_GetObjectItem(root, "state")->valuestring;
+        char *state = xz_json_get_string(root, "state");
+        if (!state)
+        {
+            rt_kprintf("tts missing state\n");
+            cJSON_Delete(root);
+            return;
+        }
 
         if (strcmp(state, "start") == 0)
         {
@@ -592,9 +617,10 @@ void parse_helLo(const u8_t *data, u16_t len)
         }
         else if (strcmp(state, "sentence_start") == 0)
         {
-            char *txt = cJSON_GetObjectItem(root, "text")->valuestring;
-            // rt_kputs(txt);
-            xiaozhi_ui_tts_output(txt); // 使用专用函数处理 tts 输出
+            if (txt)
+            {
+                xiaozhi_ui_tts_output(txt); // 使用专用函数处理 tts 输出
+            }
         }
         else
         {
@@ -603,9 +629,12 @@ void parse_helLo(const u8_t *data, u16_t len)
     }
     else if (strcmp(type, "llm") == 0)
     {
-        rt_kprintf(cJSON_GetObjectItem(root, "emotion")->valuestring);
-        xiaozhi_ui_update_emoji(
-            cJSON_GetObjectItem(root, "emotion")->valuestring);
+        char *emotion = xz_json_get_string(root, "emotion");
+        if (emotion)
+        {
+            rt_kprintf("%s\n", emotion);
+            xiaozhi_ui_update_emoji(emotion);
+        }
     }
     else if (strcmp(type, "iot") == 0)
     {
@@ -633,11 +662,7 @@ void parse_helLo(const u8_t *data, u16_t len)
     else if (strcmp(type, "mcp") == 0)
     {
         rt_kprintf("mcp command\n");
-        cJSON *payload = cJSON_GetObjectItem(root, "payload");
-        if (payload && cJSON_IsObject(payload))
-        {
-            McpServer_ParseMessage(cJSON_PrintUnformatted(payload));
-        }
+        xz_dispatch_mcp_payload(root);
     }
     else
     {

@@ -9,7 +9,9 @@
 #include <webclient.h>
 #include <cJSON.h>
 #include "stdio.h"
+#include "stdlib.h"
 #include "string.h"
+#include "./mcp/mcp_api.h"
 #include <lwip/dns.h>
 #include <lwip/sys.h>
 #include "xiaozhi_websocket.h"
@@ -448,6 +450,52 @@ char* build_ota_query_url(const char* chip_id)
 #endif
     
     return query_url;
+}
+
+char *xz_json_get_string(cJSON *obj, const char *key)
+{
+    if (!obj || !key)
+    {
+        return NULL;
+    }
+    cJSON *item = cJSON_GetObjectItem(obj, key);
+    if (cJSON_IsString(item) && item->valuestring)
+    {
+        return item->valuestring;
+    }
+    return NULL;
+}
+
+uint32_t xz_json_get_uint(cJSON *obj, const char *key, uint32_t default_val)
+{
+    if (!obj || !key)
+    {
+        return default_val;
+    }
+    cJSON *item = cJSON_GetObjectItem(obj, key);
+    if (cJSON_IsNumber(item))
+    {
+        return (item->valueint >= 0) ? (uint32_t)item->valueint : default_val;
+    }
+    if (cJSON_IsString(item) && item->valuestring && item->valuestring[0] != '\0')
+    {
+        return (uint32_t)atoi(item->valuestring);
+    }
+    return default_val;
+}
+
+void xz_dispatch_mcp_payload(cJSON *root)
+{
+    cJSON *payload = cJSON_GetObjectItem(root, "payload");
+    if (payload && cJSON_IsObject(payload))
+    {
+        char *payload_str = cJSON_PrintUnformatted(payload);
+        if (payload_str)
+        {
+            McpServer_ParseMessage(payload_str);
+            cJSON_free(payload_str);
+        }
+    }
 }
 
 

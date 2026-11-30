@@ -238,6 +238,18 @@ RT_WEAK void simulate_button_released()
 
 static int32_t g_mic_hpf_x = 0;
 static int32_t g_mic_hpf_y = 0;
+static uint16_t g_mic_gate_gain_q8 = 256;
+static uint16_t g_mic_vad_hangover = 0;
+static uint8_t g_mic_gate_decim = 0;
+
+static void xz_mic_dsp_reset(void)
+{
+    g_mic_hpf_x = 0;
+    g_mic_hpf_y = 0;
+    g_mic_gate_gain_q8 = 256;
+    g_mic_vad_hangover = 0;
+    g_mic_gate_decim = 0;
+}
 
 static inline int16_t xz_mic_soft_clip_int(int32_t in)
 {
@@ -250,6 +262,22 @@ static inline int16_t xz_mic_soft_clip_int(int32_t in)
 
 static void xz_mic_dsp_process(int16_t *pcm, uint32_t samples, int is_speech)
 {
+    uint16_t target_gain_q8;
+    if (is_speech)
+    {
+        g_mic_vad_hangover = 15; // 150ms 语音尾音保持，避免字尾被瞬间压低
+        target_gain_q8 = 256;
+    }
+    else if (g_mic_vad_hangover > 0)
+    {
+        g_mic_vad_hangover--;
+        target_gain_q8 = 256;
+    }
+    else
+    {
+        target_gain_q8 = 64; // -12dB 静音期底噪衰减
+    }
+
     for (uint32_t i = 0; i < samples; i++)
     {
         int32_t x = (int32_t)pcm[i];
@@ -259,14 +287,25 @@ static void xz_mic_dsp_process(int16_t *pcm, uint32_t samples, int is_speech)
         g_mic_hpf_x = x;
         g_mic_hpf_y = y;
 
-        // 2. 智能动态噪声门限 (非说话静音期衰减电路与环境底噪 -12dB)
-        if (!is_speech)
+        // 2. 平滑动态噪声门限（3ms 快起防吞字头 + 150ms 保持 + ~120ms 缓降防抽吸感）
+        if (g_mic_gate_gain_q8 < target_gain_q8)
         {
-            y >>= 2;
+            uint16_t next = g_mic_gate_gain_q8 + 4;
+            g_mic_gate_gain_q8 = (next > target_gain_q8) ? target_gain_q8 : next;
+            g_mic_gate_decim = 0;
         }
+        else if (g_mic_gate_gain_q8 > target_gain_q8)
+        {
+            if (++g_mic_gate_decim >= 10)
+            {
+                g_mic_gate_decim = 0;
+                g_mic_gate_gain_q8--;
+            }
+        }
+        int32_t gated = (y * (int32_t)g_mic_gate_gain_q8) >> 8;
 
         // 3. 麦克风输入软限幅防爆音
-        pcm[i] = xz_mic_soft_clip_int(y);
+        pcm[i] = xz_mic_soft_clip_int(gated);
     }
 }
 
@@ -742,6 +781,7 @@ static void xz_opus_thread_entry(void *p)
         if ((evt & XZ_EVENT_DOWNLINK) && thiz->is_tx_enable)
         {
             rt_slist_t *decode = RT_NULL;
+            bool dropped_backlog = false;
             rt_enter_critical();
             int busy_count = 0;
             rt_slist_t *tmp_node;
@@ -759,10 +799,16 @@ static void xz_opus_thread_entry(void *p)
                         rt_slist_append(&thiz->downlink_decode_idle, drop_node);
                     }
                 }
-                opus_decoder_ctl(thiz->decoder, OPUS_RESET_STATE);
+                dropped_backlog = true;
             }
             decode = rt_slist_first(&thiz->downlink_decode_busy);
             rt_exit_critical();
+
+            if (dropped_backlog)
+            {
+                opus_decoder_ctl(thiz->decoder, OPUS_RESET_STATE);
+                last_decoded_sequence = 0;
+            }
 
             if (decode)
             {
@@ -774,14 +820,20 @@ static void xz_opus_thread_entry(void *p)
                 {
                     uint32_t gap = queue->sequence - last_decoded_sequence - 1;
                     rt_kprintf("AUDIO: Seq jump detected %lu -> %lu (gap %lu)\n", last_decoded_sequence, queue->sequence, gap);
-                    if (gap <= 3) {
-                        // 对于 1~3 帧轻微丢包，使用 Opus 原生 PLC 平滑修补过渡，维持语音连贯
-                        for (uint32_t i = 0; i < gap; i++) {
-                            opus_decode(thiz->decoder, NULL, 0, (opus_int16 *)&thiz->downlink_decode_out[0], XZ_SPK_FRAME_LEN / 2, 0);
-                            audio_write_and_wait(thiz, (uint8_t *)thiz->downlink_decode_out, XZ_SPK_FRAME_LEN);
+                    if (gap <= 8) {
+                        // 对于短时突发丢包(1~8帧)，用 Opus 原生 PLC 最多平滑补齐 3 帧过渡并自然衰减
+                        uint32_t plc_frames = (gap > 3) ? 3 : gap;
+                        for (uint32_t i = 0; i < plc_frames; i++) {
+                            opus_int32 plc_res = opus_decode(thiz->decoder, NULL, 0,
+                                (opus_int16 *)&thiz->downlink_decode_out[0],
+                                XZ_SPK_FRAME_LEN / 2, 0);
+                            if (plc_res > 0) {
+                                audio_write_and_wait(thiz, (uint8_t *)thiz->downlink_decode_out,
+                                                     (uint32_t)plc_res * 2);
+                            }
                         }
-                    } else if (gap > 50) {
-                        // 仅在大面积断网跳跃时重置状态
+                    } else {
+                        // 大跨度断网跳跃，重置解码器状态
                         opus_decoder_ctl(thiz->decoder, OPUS_RESET_STATE);
                     }
                 }
@@ -881,6 +933,13 @@ void xz_aec_mic_open(xz_audio_t *thiz)
                 break;
             }
         }
+        thiz->mic_rx_count = 0;
+#if PKG_XIAOZHI_USING_AEC
+        thiz->voice_state = VOICE_STATE_IDLE;
+        thiz->voice_start_times = 0;
+        thiz->voice_stop_times = 0;
+#endif
+        xz_mic_dsp_reset();
         audio_parameter_t pa = {0};
         pa.write_bits_per_sample = 16;
         pa.write_channnel_num = 1;
@@ -915,6 +974,7 @@ void xz_mic_open(xz_audio_t *thiz)
                 break;
             }
         }
+        thiz->mic_rx_count = 0;
 
         audio_parameter_t pa = {0};
         pa.write_bits_per_sample = 16;
@@ -945,6 +1005,7 @@ void xz_aec_mic_close(xz_audio_t *thiz)
         audio_close(thiz->mic);
         thiz->mic = NULL;
         thiz->is_rx_enable = 0;
+        thiz->mic_rx_count = 0;
         if (thiz->rb_opus_encode_input)
         {
             rt_ringbuffer_reset(thiz->rb_opus_encode_input);
@@ -964,6 +1025,7 @@ void xz_mic_close(xz_audio_t *thiz)
         audio_close(thiz->mic);
         thiz->mic = NULL;
         thiz->is_rx_enable = 0;
+        thiz->mic_rx_count = 0;
     }
 #endif
 }
@@ -1079,6 +1141,7 @@ void xz_audio_decoder_encoder_open(uint8_t is_websocket)
 #if PKG_XIAOZHI_USING_AEC
         int ret;
         thiz->vad_enabled = true;
+        xz_mic_dsp_reset();
         audio_parameter_t pa = {0};
         pa.write_bits_per_sample = 16;
         pa.write_channnel_num = 1;
@@ -1238,8 +1301,7 @@ void reinit_audio()
 
     // 音频线程和采集/播放流全部关闭后再清零静态滤波器状态
     xz_audio_eq_reset();
-    g_mic_hpf_x = 0;
-    g_mic_hpf_y = 0;
+    xz_mic_dsp_reset();
 
     // 保留原协议标志（MQTT=0 / WebSocket=1），重新打开音频编码器和解码器
     xz_audio_decoder_encoder_open(was_websocket);

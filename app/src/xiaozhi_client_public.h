@@ -127,5 +127,8 @@ void xz_set_config_update(uint8_t en);
 ble_common_update_type_t ble_request_public_address(bd_addr_t *addr);
 int register_device_with_server(void);
 char* build_ota_query_url(const char* chip_id);
+char *xz_json_get_string(cJSON *obj, const char *key);
+uint32_t xz_json_get_uint(cJSON *obj, const char *key, uint32_t default_val);
+void xz_dispatch_mcp_payload(cJSON *root);
 
 #endif // XIAOZHI_PUBLIC_H

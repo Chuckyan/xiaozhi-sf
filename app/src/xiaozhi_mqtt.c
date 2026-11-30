@@ -173,31 +173,51 @@ void my_mqtt_incoming_data_cb(void *arg, const u8_t *data, u16_t len,
         return;
     }
 
-    char *type = cJSON_GetObjectItem(root, "type")->valuestring;
+    char *type = xz_json_get_string(root, "type");
+    if (!type)
+    {
+        rt_kprintf("Missing or invalid JSON type\n");
+        cJSON_Delete(root);
+        return;
+    }
     rt_kprintf("type addr: %p\n", type);
     if (strcmp(type, "hello") == 0)
     {
         cJSON *udp = cJSON_GetObjectItem(root, "udp");
-        char *server = cJSON_GetObjectItem(udp, "server")->valuestring;
-        int port = cJSON_GetObjectItem(udp, "port")->valueint;
-        char *key = cJSON_GetObjectItem(udp, "key")->valuestring;
-        char *nonce = cJSON_GetObjectItem(udp, "nonce")->valuestring;
+        char *server = xz_json_get_string(udp, "server");
+        uint32_t port = xz_json_get_uint(udp, "port", 0);
+        char *key = xz_json_get_string(udp, "key");
+        char *nonce = xz_json_get_string(udp, "nonce");
+        if (!udp || !server || port == 0 || !key || !nonce)
+        {
+            rt_kprintf("Invalid hello udp params\n");
+            cJSON_Delete(root);
+            return;
+        }
 
         ip4addr_aton(server, &(ctx->udp_addr));
-        ctx->port = port;
+        ctx->port = (uint16_t)port;
         hex2data(key, ctx->key, 16);
         hex2data(nonce, ctx->nonce, 16);
 
         cJSON *audio_param = cJSON_GetObjectItem(root, "audio_params");
-        char *sample_rate =
-            cJSON_GetObjectItem(audio_param, "sample_rate")->valuestring;
-        char *duration =
-            cJSON_GetObjectItem(audio_param, "duration")->valuestring;
-        ctx->sample_rate = atoi(sample_rate);
-        ctx->frame_duration = atoi(duration);
+        ctx->sample_rate =
+            xz_json_get_uint(audio_param, "sample_rate",
+                             ctx->sample_rate ? ctx->sample_rate : 24000);
+        uint32_t duration = xz_json_get_uint(audio_param, "duration", 0);
+        if (duration == 0)
+        {
+            duration = xz_json_get_uint(audio_param, "frame_duration", 60);
+        }
+        ctx->frame_duration = duration;
 
-        char *session_id = cJSON_GetObjectItem(root, "session_id")->valuestring;
-        strncpy(ctx->session_id, session_id, 9);
+        char *session_id = xz_json_get_string(root, "session_id");
+        if (session_id)
+        {
+            memset(ctx->session_id, 0, sizeof(ctx->session_id));
+            rt_snprintf((char *)ctx->session_id, sizeof(ctx->session_id), "%s",
+                        session_id);
+        }
         mqtt_g_state = kDeviceStateIdle;
         xz_audio_init();
         bt_interface_exit_sniff_mode(
@@ -222,7 +242,13 @@ void my_mqtt_incoming_data_cb(void *arg, const u8_t *data, u16_t len,
     }
     else if (strcmp(type, "tts") == 0)
     {
-        char *state = cJSON_GetObjectItem(root, "state")->valuestring;
+        char *state = xz_json_get_string(root, "state");
+        if (!state)
+        {
+            rt_kprintf("tts missing state\n");
+            cJSON_Delete(root);
+            return;
+        }
         if (strcmp(state, "start") == 0)
         {
             if (mqtt_g_state == kDeviceStateIdle ||
@@ -266,42 +292,37 @@ void my_mqtt_incoming_data_cb(void *arg, const u8_t *data, u16_t len,
         }
         else if (strcmp(state, "sentence_start") == 0)
         {
-            char *txt = cJSON_GetObjectItem(root, "text")->valuestring;
-            // rt_kputs(txt);
-            xiaozhi_ui_tts_output(txt); // 使用专用函数处理 tts 输出
+            char *txt = xz_json_get_string(root, "text");
+            if (txt)
+            {
+                xiaozhi_ui_tts_output(txt); // 使用专用函数处理 tts 输出
+            }
         }
     }
     else if (strcmp(type, "stt") == 0)
     {
-        char *txt = cJSON_GetObjectItem(root, "text")->valuestring;
-        xiaozhi_ui_chat_output(txt);
+        char *txt = xz_json_get_string(root, "text");
+        if (txt)
+        {
+            xiaozhi_ui_chat_output(txt);
+        }
         last_listen_tick = rt_tick_get();
         mqtt_g_state = kDeviceStateSpeaking;
         xz_speaker(1);
     }
     else if (strcmp(type, "llm") ==0) // {"type":"llm", "text": "😊", "emotion": "smile"}
-
     {
-        rt_kputs(cJSON_GetObjectItem(root, "emotion")->valuestring);
-        xiaozhi_ui_update_emoji(cJSON_GetObjectItem(root, "emotion")->valuestring);
-    }
-    else if (strcmp(type, "mcp") == 0)
-    {
-        rt_kprintf("mcp command\n");
-        cJSON *payload = cJSON_GetObjectItem(root, "payload");
-        if (payload && cJSON_IsObject(payload))
+        char *emotion = xz_json_get_string(root, "emotion");
+        if (emotion)
         {
-            McpServer_ParseMessage(cJSON_PrintUnformatted(payload));
+            rt_kputs(emotion);
+            xiaozhi_ui_update_emoji(emotion);
         }
     }
     else if (strcmp(type, "mcp") == 0)
     {
         rt_kprintf("mcp command\n");
-        cJSON *payload = cJSON_GetObjectItem(root, "payload");
-        if (payload && cJSON_IsObject(payload))
-        {
-            McpServer_ParseMessage(cJSON_PrintUnformatted(payload));
-        }
+        xz_dispatch_mcp_payload(root);
     }
     else
     {
