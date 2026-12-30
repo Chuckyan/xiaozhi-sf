@@ -19,7 +19,6 @@
 #include "bt_connection_manager.h"
 #include "bt_env.h"
 #include "./mcp/mcp_api.h"
-#include "lv_seqimg.h"
 #include "xiaozhi_ui.h"
 #include "../weather/weather.h"
 #include "xiaozhi_audio.h"
@@ -158,42 +157,28 @@ extern const unsigned char xiaozhi_font[];
 extern const int xiaozhi_font_size;
 extern BOOL g_pan_connected;
 
-/*对话界面ble图片资源*/
-extern const lv_image_dsc_t ble; // ble
-extern const lv_image_dsc_t ble_close;
-
-/*充电图标 */
-extern const lv_image_dsc_t cdian2;
-
-/*对话画面*/
+/* 对话画面（纯代码玻璃果冻猫） */
 lv_obj_t *main_container;
 static lv_obj_t *header_row;
-static lv_obj_t *spacer;
 static lv_obj_t *img_container;
 
 static lv_obj_t *global_label1;
 static lv_obj_t *global_label2;
 
-static lv_obj_t *seqimg;
-static lv_obj_t *global_img_ble;
+static xz_jelly_face_t *g_main_face = NULL;
+static xz_jelly_mini_face_t *g_standby_face = NULL;
+static xz_jelly_ble_icon_t *g_chat_ble_icon = NULL;
+static xz_jelly_ble_icon_t *g_standby_ble_icon = NULL;
+static xz_jelly_net_icon_t *g_standby_net_icon = NULL;
+static xz_jelly_weather_icon_t *g_weather_icon = NULL;
+
 lv_obj_t *chat_time_label = NULL; // 对话界面时间标签
 
 lv_font_t *font_medium;
 
-/*待机画面*/
-extern const lv_image_dsc_t ble_icon_img; // 蓝牙图标
-extern const lv_image_dsc_t ble_icon_img_close;
-extern const lv_image_dsc_t network_icon_img; // 网络图标
-extern const lv_image_dsc_t network_icon_img_close;
-extern const lv_image_dsc_t sunny;   // 天气图标
-extern const lv_image_dsc_t strip;   // 天气栏
-extern const lv_image_dsc_t funny2;  // 表情图标
-extern const lv_image_dsc_t sleepy2; // 表情图标
-extern const lv_image_dsc_t cool_gif;
+/* 保留背景图与待机多色时间数字图片资源 */
 extern const lv_image_dsc_t background; // 背景图片
-extern const lv_image_dsc_t calendar;   // 日历
-// second 图片资源声明已删除
-extern const lv_image_dsc_t img_0; // 数字图片资源
+extern const lv_image_dsc_t img_0;      // 数字图片资源
 extern const lv_image_dsc_t img_1;
 extern const lv_image_dsc_t img_2;
 extern const lv_image_dsc_t img_3;
@@ -542,6 +527,9 @@ static lv_obj_t *create_switch(lv_obj_t *parent, lv_event_cb_t cb, uint8_t row,
     lv_obj_set_grid_cell(sw, LV_GRID_ALIGN_STRETCH, col, 1,
                          LV_GRID_ALIGN_STRETCH, row, 1);
     lv_obj_set_style_radius(sw, 200, 0); // to avoid memory malloc failed
+    lv_obj_set_style_bg_color(sw, lv_color_hex(0x38BDF8),
+                              LV_PART_INDICATOR | LV_STATE_CHECKED);
+    lv_obj_set_style_bg_color(sw, lv_color_hex(0x475569), LV_PART_MAIN);
     if (checked)
         lv_obj_add_state(sw, LV_STATE_CHECKED);
     return sw;
@@ -844,338 +832,293 @@ rt_err_t xiaozhi_ui_obj_init()
         return RT_EOK;
     }
 
-    // 获取屏幕分辨率
+    // 获取屏幕分辨率（默认按 1.69" 横屏 280x240 排版，换大屏时按比例自动放大）
     lv_coord_t scr_width = lv_disp_get_hor_res(NULL);
     lv_coord_t scr_height = lv_disp_get_ver_res(NULL);
+    float sx = (float)scr_width / 280.0f;
+    float sy = (float)scr_height / 240.0f;
+    float ui_s = (sx < sy) ? sx : sy;
 
+    /* ==================== 待机时钟页 (standby_screen · 横屏 280x240) ==================== */
     standby_screen = lv_obj_create(NULL);
-    lv_obj_clear_flag(standby_screen, LV_OBJ_FLAG_SCROLLABLE); /// Flags
+    lv_obj_clear_flag(standby_screen, LV_OBJ_FLAG_SCROLLABLE);
 
-    // 使用背景图片
+    // 保留原蓝天白云背景图
     LV_IMAGE_DECLARE(background);
     lv_obj_set_style_bg_img_src(standby_screen, &background, 0);
     lv_obj_set_style_bg_opa(standby_screen, LV_OPA_COVER, 0);
 
-    // 备用：纯色背景（如果图片加载失败）
-    // lv_obj_set_style_bg_color(standby_screen, lv_color_hex(0xFFFFFF), 0);
-
+    // 顶部透明状态栏（单击下拉设置菜单）
     lv_obj_t *standby_header_row = lv_obj_create(standby_screen);
     lv_obj_remove_flag(standby_header_row, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_size(standby_header_row, scr_width, SCALE_DPX(40));
+    lv_obj_set_size(standby_header_row, scr_width, (int32_t)(38 * sy));
     lv_obj_set_style_bg_opa(standby_header_row, LV_OPA_0, 0);
     lv_obj_set_style_border_width(standby_header_row, 0, 0);
-    lv_obj_set_flex_flow(standby_header_row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(standby_header_row, LV_FLEX_ALIGN_SPACE_BETWEEN,
-                          LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_bg_color(standby_header_row, lv_color_hex(0xFFFFFF),
-                              LV_STATE_DEFAULT); // 白色
-    lv_obj_set_style_bg_opa(standby_header_row, LV_OPA_0,
-                            LV_STATE_DEFAULT); // 完全透明
+    lv_obj_set_style_pad_all(standby_header_row, 0, 0);
+    lv_obj_align(standby_header_row, LV_ALIGN_TOP_MID, 0, 0);
 #if USING_TOUCH_SWITCH
     lv_obj_add_event_cb(standby_header_row, header_row_event_handler,
                         LV_EVENT_ALL, NULL);
 #endif
 
-    img_emoji = lv_img_create(standby_screen);
-    LV_IMAGE_DECLARE(sleepy2);
-    LV_IMAGE_DECLARE(funny2);
-    lv_img_set_src(img_emoji, &sleepy2);           // 初始化提示小智还未连接
-    lv_obj_set_width(img_emoji, LV_SIZE_CONTENT);  /// 1
-    lv_obj_set_height(img_emoji, LV_SIZE_CONTENT); /// 1
-    lv_obj_set_x(img_emoji, (int)(20 * g_scale));
-    lv_obj_set_y(img_emoji, (int)(-185 * g_scale));
-    lv_obj_set_align(img_emoji, LV_ALIGN_CENTER);
-    lv_obj_add_flag(img_emoji, LV_OBJ_FLAG_ADV_HITTEST);  /// Flags
-    lv_obj_clear_flag(img_emoji, LV_OBJ_FLAG_SCROLLABLE); /// Flags
-    lv_img_set_zoom(img_emoji,
-                    (int)(77 * g_scale)); // 缩放到30% (256*0.3≈77)
+    // 左侧：保留白色日期（年 + 月日）
+    lv_obj_t *st_date_row = lv_obj_create(standby_header_row);
+    lv_obj_remove_style_all(st_date_row);
+    lv_obj_remove_flag(st_date_row, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(st_date_row, LV_OBJ_FLAG_EVENT_BUBBLE);
+    lv_obj_set_size(st_date_row, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(st_date_row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(st_date_row, LV_FLEX_ALIGN_START,
+                          LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(st_date_row, (int32_t)(4 * sx), 0);
+    lv_obj_align(st_date_row, LV_ALIGN_LEFT_MID, (int32_t)(8 * sx), 0);
+
+    ui_Label_year = lv_label_create(st_date_row);
+    lv_label_set_text(ui_Label_year, "2026年");
+    lv_obj_set_style_text_font(ui_Label_year, font_medium, 0);
+    lv_obj_set_style_text_color(ui_Label_year, lv_color_hex(0xFFFFFF), 0);
+
+    ui_Label_day = lv_label_create(st_date_row);
+    lv_label_set_text(ui_Label_day, "12月30日");
+    lv_obj_set_style_text_font(ui_Label_day, font_medium, 0);
+    lv_obj_set_style_text_color(ui_Label_day, lv_color_hex(0xFFFFFF), 0);
+
+    // 右侧：迷你玻璃果冻猫多表情 + 蓝牙 + 网络 + 玻璃圆环电池
+    lv_obj_t *st_right_row = lv_obj_create(standby_header_row);
+    lv_obj_remove_style_all(st_right_row);
+    lv_obj_remove_flag(st_right_row, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(st_right_row, LV_OBJ_FLAG_EVENT_BUBBLE);
+    lv_obj_set_size(st_right_row, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(st_right_row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(st_right_row, LV_FLEX_ALIGN_END,
+                          LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(st_right_row, (int32_t)(4 * ui_s), 0);
+    lv_obj_align(st_right_row, LV_ALIGN_RIGHT_MID, (int32_t)(-8 * sx), 0);
+
+    g_standby_face = xz_jelly_mini_face_create(
+        st_right_row, (int32_t)(28 * ui_s), (int32_t)(24 * ui_s));
+    img_emoji = xz_jelly_mini_face_get_obj(g_standby_face);
+
+    g_standby_ble_icon = xz_jelly_ble_icon_create(
+        st_right_row, (int32_t)(24 * ui_s), true);
+    bluetooth_icon = xz_jelly_ble_icon_get_obj(g_standby_ble_icon);
+
+    g_standby_net_icon = xz_jelly_net_icon_create(
+        st_right_row, (int32_t)(24 * ui_s), true);
+    network_icon = xz_jelly_net_icon_get_obj(g_standby_net_icon);
+
+    // 玻璃果冻风环形电池
+    int32_t ring_sz = (int32_t)(30 * ui_s);
+    battery_arc = lv_arc_create(st_right_row);
+    lv_obj_set_size(battery_arc, ring_sz, ring_sz);
+    lv_arc_set_rotation(battery_arc, 270);
+    lv_arc_set_bg_angles(battery_arc, 0, 360);
+    lv_arc_set_value(battery_arc, g_battery_level);
+    lv_obj_remove_style(battery_arc, NULL, LV_PART_KNOB);
+    lv_obj_remove_flag(battery_arc, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_style_bg_color(battery_arc, lv_color_hex(0xFFFFFF), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(battery_arc, 175, LV_PART_MAIN);
+    lv_obj_set_style_radius(battery_arc, ring_sz / 2, LV_PART_MAIN);
+    lv_obj_set_style_arc_color(battery_arc, lv_color_hex(0xCBD5E1), LV_PART_MAIN);
+    lv_obj_set_style_arc_color(battery_arc, lv_color_hex(0x34D399), LV_PART_INDICATOR);
+    lv_obj_set_style_arc_width(battery_arc, 3, LV_PART_MAIN);
+    lv_obj_set_style_arc_width(battery_arc, 3, LV_PART_INDICATOR);
+    lv_obj_set_style_arc_rounded(battery_arc, true, LV_PART_INDICATOR);
+
+    battery_percent_label = lv_label_create(battery_arc);
+    lv_label_set_text_fmt(battery_percent_label, "%d", g_battery_level);
+    lv_obj_set_style_text_color(battery_percent_label, lv_color_hex(0x0F3557), 0);
+    lv_obj_set_style_text_font(battery_percent_label, font_medium, 0);
+    lv_obj_align(battery_percent_label, LV_ALIGN_CENTER, 0, 0);
+
+    standby_charging_icon = xz_jelly_charge_icon_create(battery_arc, (int32_t)(16 * ui_s));
+    lv_obj_align(standby_charging_icon, LV_ALIGN_CENTER, 0, 0);
+    lv_obj_add_flag(standby_charging_icon, LV_OBJ_FLAG_HIDDEN);
+
+    // 中间：保留原有多色圆体数字时钟 (img_0..img_9，横屏居中排布)
+    int32_t digit_zoom = (int32_t)(166 * ui_s);
+    int32_t clk_y = (int32_t)(-16 * sy);
+    LV_IMAGE_DECLARE(img_1);
+    LV_IMAGE_DECLARE(img_2);
+    LV_IMAGE_DECLARE(img_3);
+    LV_IMAGE_DECLARE(img_4);
 
     hour_tens_img = lv_img_create(standby_screen);
-    LV_IMAGE_DECLARE(img_1);
     lv_img_set_src(hour_tens_img, &img_1);
-    lv_obj_set_width(hour_tens_img, LV_SIZE_CONTENT);  /// 1
-    lv_obj_set_height(hour_tens_img, LV_SIZE_CONTENT); /// 1
-    lv_obj_set_x(hour_tens_img, (int)(-180 * g_scale));
-    lv_obj_set_y(hour_tens_img, (int)(0 * g_scale));
-    lv_obj_set_align(hour_tens_img, LV_ALIGN_CENTER);
-    lv_obj_add_flag(hour_tens_img, LV_OBJ_FLAG_ADV_HITTEST);  /// Flags
-    lv_obj_clear_flag(hour_tens_img, LV_OBJ_FLAG_SCROLLABLE); /// Flags
-    lv_img_set_zoom(hour_tens_img, (int)(350 * g_scale));
+    lv_obj_align(hour_tens_img, LV_ALIGN_CENTER, (int32_t)(-86 * sx), clk_y);
+    lv_img_set_zoom(hour_tens_img, digit_zoom);
     lv_obj_set_style_img_recolor_opa(hour_tens_img, LV_OPA_TRANSP, 0);
     lv_obj_set_style_img_opa(hour_tens_img, LV_OPA_COVER, 0);
 
     hour_units_img = lv_img_create(standby_screen);
-    LV_IMAGE_DECLARE(img_2);
     lv_img_set_src(hour_units_img, &img_2);
-    lv_obj_set_width(hour_units_img, LV_SIZE_CONTENT);  /// 1
-    lv_obj_set_height(hour_units_img, LV_SIZE_CONTENT); /// 1
-    lv_obj_set_x(hour_units_img, (int)(-60 * g_scale));
-    lv_obj_set_y(hour_units_img, (int)(0 * g_scale));
-    lv_obj_set_align(hour_units_img, LV_ALIGN_CENTER);
-    lv_obj_add_flag(hour_units_img, LV_OBJ_FLAG_ADV_HITTEST);  /// Flags
-    lv_obj_clear_flag(hour_units_img, LV_OBJ_FLAG_SCROLLABLE); /// Flags
-    lv_img_set_zoom(hour_units_img, (int)(350 * g_scale));
+    lv_obj_align(hour_units_img, LV_ALIGN_CENTER, (int32_t)(-32 * sx), clk_y);
+    lv_img_set_zoom(hour_units_img, digit_zoom);
     lv_obj_set_style_img_recolor_opa(hour_units_img, LV_OPA_TRANSP, 0);
     lv_obj_set_style_img_opa(hour_units_img, LV_OPA_COVER, 0);
 
-    minute_tens_img = lv_img_create(standby_screen);
-    LV_IMAGE_DECLARE(img_3);
+    // 居中双圆点冒号（纯代码）
+    int32_t dot_sz = (int32_t)(7 * ui_s);
+    lv_obj_t *colon_top = lv_obj_create(standby_screen);
+    lv_obj_remove_style_all(colon_top);
+    lv_obj_remove_flag(colon_top, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_size(colon_top, dot_sz, dot_sz);
+    lv_obj_set_style_radius(colon_top, dot_sz / 2, 0);
+    lv_obj_set_style_bg_color(colon_top, lv_color_hex(0xFFFFFF), 0);
+    lv_obj_set_style_bg_opa(colon_top, 230, 0);
+    lv_obj_align(colon_top, LV_ALIGN_CENTER, 0, clk_y - (int32_t)(9 * sy));
 
+    lv_obj_t *colon_bot = lv_obj_create(standby_screen);
+    lv_obj_remove_style_all(colon_bot);
+    lv_obj_remove_flag(colon_bot, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_size(colon_bot, dot_sz, dot_sz);
+    lv_obj_set_style_radius(colon_bot, dot_sz / 2, 0);
+    lv_obj_set_style_bg_color(colon_bot, lv_color_hex(0xFFFFFF), 0);
+    lv_obj_set_style_bg_opa(colon_bot, 230, 0);
+    lv_obj_align(colon_bot, LV_ALIGN_CENTER, 0, clk_y + (int32_t)(9 * sy));
+
+    minute_tens_img = lv_img_create(standby_screen);
     lv_img_set_src(minute_tens_img, &img_3);
-    lv_obj_set_width(minute_tens_img, LV_SIZE_CONTENT);  /// 1
-    lv_obj_set_height(minute_tens_img, LV_SIZE_CONTENT); /// 1
-    lv_obj_set_x(minute_tens_img, (int)(60 * g_scale));
-    lv_obj_set_y(minute_tens_img, (int)(0 * g_scale));
-    lv_obj_set_align(minute_tens_img, LV_ALIGN_CENTER);
-    lv_obj_add_flag(minute_tens_img, LV_OBJ_FLAG_ADV_HITTEST);  /// Flags
-    lv_obj_clear_flag(minute_tens_img, LV_OBJ_FLAG_SCROLLABLE); /// Flags
-    lv_img_set_zoom(minute_tens_img, (int)(350 * g_scale));
+    lv_obj_align(minute_tens_img, LV_ALIGN_CENTER, (int32_t)(32 * sx), clk_y);
+    lv_img_set_zoom(minute_tens_img, digit_zoom);
     lv_obj_set_style_img_recolor_opa(minute_tens_img, LV_OPA_TRANSP, 0);
     lv_obj_set_style_img_opa(minute_tens_img, LV_OPA_COVER, 0);
 
     minute_units_img = lv_img_create(standby_screen);
-    LV_IMAGE_DECLARE(img_4);
-
     lv_img_set_src(minute_units_img, &img_4);
-    lv_obj_set_width(minute_units_img, LV_SIZE_CONTENT);  /// 1
-    lv_obj_set_height(minute_units_img, LV_SIZE_CONTENT); /// 1
-    lv_obj_set_x(minute_units_img, (int)(180 * g_scale));
-    lv_obj_set_y(minute_units_img, (int)(0 * g_scale));
-    lv_obj_set_align(minute_units_img, LV_ALIGN_CENTER);
-    lv_obj_add_flag(minute_units_img, LV_OBJ_FLAG_ADV_HITTEST);  /// Flags
-    lv_obj_clear_flag(minute_units_img, LV_OBJ_FLAG_SCROLLABLE); /// Flags
-    lv_img_set_zoom(minute_units_img, (int)(350 * g_scale));
+    lv_obj_align(minute_units_img, LV_ALIGN_CENTER, (int32_t)(86 * sx), clk_y);
+    lv_img_set_zoom(minute_units_img, digit_zoom);
     lv_obj_set_style_img_recolor_opa(minute_units_img, LV_OPA_TRANSP, 0);
     lv_obj_set_style_img_opa(minute_units_img, LV_OPA_COVER, 0);
 
-    bluetooth_icon = lv_img_create(standby_screen);
-    LV_IMAGE_DECLARE(ble_icon_img);
+    // 底部：玻璃果冻风天气胶囊
+    weather_bgimg = lv_obj_create(standby_screen);
+    lv_obj_remove_style_all(weather_bgimg);
+    lv_obj_remove_flag(weather_bgimg, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_size(weather_bgimg, (int32_t)(166 * sx), (int32_t)(34 * sy));
+    lv_obj_set_style_bg_color(weather_bgimg, lv_color_hex(0xFFFFFF), 0);
+    lv_obj_set_style_bg_grad_color(weather_bgimg, lv_color_hex(0xE0F2FE), 0);
+    lv_obj_set_style_bg_grad_dir(weather_bgimg, LV_GRAD_DIR_VER, 0);
+    lv_obj_set_style_bg_opa(weather_bgimg, 180, 0);
+    lv_obj_set_style_border_color(weather_bgimg, lv_color_hex(0xFFFFFF), 0);
+    lv_obj_set_style_border_width(weather_bgimg, 2, 0);
+    lv_obj_set_style_radius(weather_bgimg, (int32_t)(17 * ui_s), 0);
+    lv_obj_set_flex_flow(weather_bgimg, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(weather_bgimg, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(weather_bgimg, (int32_t)(6 * sx), 0);
+    lv_obj_align(weather_bgimg, LV_ALIGN_BOTTOM_MID, 0, (int32_t)(-48 * sy));
 
-    lv_img_set_src(bluetooth_icon, &ble_icon_img);
-    lv_obj_set_width(bluetooth_icon, LV_SIZE_CONTENT);  /// 1
-    lv_obj_set_height(bluetooth_icon, LV_SIZE_CONTENT); /// 1
-    lv_obj_set_x(bluetooth_icon, (int)(80 * g_scale));
-    lv_obj_set_y(bluetooth_icon, (int)(-185 * g_scale));
-    lv_obj_set_align(bluetooth_icon, LV_ALIGN_CENTER);
-    lv_obj_add_flag(bluetooth_icon, LV_OBJ_FLAG_ADV_HITTEST);  /// Flags
-    lv_obj_clear_flag(bluetooth_icon, LV_OBJ_FLAG_SCROLLABLE); /// Flags
-    lv_img_set_zoom(bluetooth_icon, (int)(LV_SCALE_NONE * g_scale));
+    g_weather_icon = xz_jelly_weather_icon_create(weather_bgimg, (int32_t)(24 * ui_s));
+    weather_icon = xz_jelly_weather_icon_get_obj(g_weather_icon);
 
-    network_icon = lv_img_create(standby_screen);
-    LV_IMAGE_DECLARE(network_icon_img);
-
-    lv_img_set_src(network_icon, &network_icon_img);
-    lv_obj_set_width(network_icon, LV_SIZE_CONTENT);  /// 1
-    lv_obj_set_height(network_icon, LV_SIZE_CONTENT); /// 1
-    lv_obj_set_x(network_icon, (int)(140 * g_scale));
-    lv_obj_set_y(network_icon, (int)(-185 * g_scale));
-    lv_obj_set_align(network_icon, LV_ALIGN_CENTER);
-    lv_obj_add_flag(network_icon, LV_OBJ_FLAG_ADV_HITTEST);  /// Flags
-    lv_obj_clear_flag(network_icon, LV_OBJ_FLAG_SCROLLABLE); /// Flags
-    lv_img_set_zoom(network_icon, (int)(384 * g_scale));
-
-    // 电池环形
-    battery_arc = lv_arc_create(standby_screen);
-    lv_obj_set_size(battery_arc, (int)(60 * g_scale),
-                    (int)(60 * g_scale)); // 设置圆弧大小
-    lv_obj_set_x(battery_arc, (int)(210 * g_scale));
-    lv_obj_set_y(battery_arc, (int)(-185 * g_scale));
-    lv_obj_set_align(battery_arc, LV_ALIGN_CENTER);
-    lv_arc_set_rotation(battery_arc, 270);                // 从顶部开始
-    lv_arc_set_bg_angles(battery_arc, 0, 360);            // 背景圆环完整
-    lv_arc_set_value(battery_arc, g_battery_level);       // 全局电量
-    lv_obj_remove_style(battery_arc, NULL, LV_PART_KNOB); // 移除旋钮
-    lv_obj_set_style_arc_color(battery_arc, lv_color_hex(0x333333),
-                               LV_PART_MAIN); // 背景圆环颜色
-    lv_obj_set_style_arc_color(battery_arc, lv_color_hex(0x00CC00),
-                               LV_PART_INDICATOR); // 电量颜色(绿色)
-    lv_obj_set_style_arc_width(battery_arc, (int)(8 * g_scale),
-                               LV_PART_MAIN); // 背景圆环宽度
-    lv_obj_set_style_arc_width(battery_arc, (int)(6 * g_scale),
-                               LV_PART_INDICATOR); // 电量指示宽度
-    // 电池电量百分比文本
-    battery_percent_label = lv_label_create(battery_arc);
-    lv_label_set_text_fmt(battery_percent_label, "%d%%", g_battery_level);
-    lv_obj_set_style_text_color(battery_percent_label, lv_color_hex(0x000000),
-                                0); // 黑色
-    lv_obj_set_style_text_font(battery_percent_label, font_medium, 0);
-    lv_obj_align(battery_percent_label, LV_ALIGN_CENTER, 0, 0); // 在圆弧中心
-
-    standby_charging_icon = lv_img_create(battery_arc);
-    lv_img_set_src(standby_charging_icon, &cdian2);
-    lv_obj_set_size(standby_charging_icon, 24, 24); // 设置合适的尺寸
-    lv_obj_align(standby_charging_icon, LV_ALIGN_CENTER, 0,
-                 0); // 在圆弧中心对齐
-    lv_obj_add_flag(standby_charging_icon, LV_OBJ_FLAG_HIDDEN); // 初始隐藏
-
-    // 天气
-    weather_bgimg = lv_img_create(standby_screen);
-    LV_IMAGE_DECLARE(strip);
-    lv_img_set_src(weather_bgimg, &strip);
-    lv_obj_set_width(weather_bgimg, LV_SIZE_CONTENT);  /// 1
-    lv_obj_set_height(weather_bgimg, LV_SIZE_CONTENT); /// 1
-    lv_obj_set_x(weather_bgimg, (int)(100 * g_scale));
-    lv_obj_set_y(weather_bgimg, (int)(130 * g_scale));
-    lv_obj_set_align(weather_bgimg, LV_ALIGN_CENTER);
-    lv_obj_add_flag(weather_bgimg, LV_OBJ_FLAG_ADV_HITTEST);  /// Flags
-    lv_obj_clear_flag(weather_bgimg, LV_OBJ_FLAG_SCROLLABLE); /// Flags
-    lv_img_set_zoom(weather_bgimg, (int)(550 * g_scale));
-    lv_obj_set_style_img_opa(weather_bgimg, LV_OPA_50, 0); // 50%透明度
-
-    weather_icon = lv_img_create(standby_screen);
-    LV_IMAGE_DECLARE(sunny);
-
-    lv_img_set_src(weather_icon, &sunny);
-    lv_obj_set_width(weather_icon, LV_SIZE_CONTENT);  /// 1
-    lv_obj_set_height(weather_icon, LV_SIZE_CONTENT); /// 1
-    lv_obj_set_x(weather_icon, (int)(30 * g_scale));
-    lv_obj_set_y(weather_icon, (int)(130 * g_scale));
-    lv_obj_set_align(weather_icon, LV_ALIGN_CENTER);
-    lv_obj_add_flag(weather_icon, LV_OBJ_FLAG_ADV_HITTEST);  /// Flags
-    lv_obj_clear_flag(weather_icon, LV_OBJ_FLAG_SCROLLABLE); /// Flags
-    lv_img_set_zoom(weather_icon,
-                    (int)(LV_SCALE_NONE * g_scale)); // 根据缩放因子缩放
-
-    ui_Label_ip = lv_label_create(standby_screen);
-    lv_obj_set_width(ui_Label_ip, LV_SIZE_CONTENT);  /// 1
-    lv_obj_set_height(ui_Label_ip, LV_SIZE_CONTENT); /// 1
-    lv_obj_set_x(ui_Label_ip, (int)(120 * g_scale));
-    lv_obj_set_y(ui_Label_ip, (int)(130 * g_scale));
-    lv_obj_set_align(ui_Label_ip, LV_ALIGN_CENTER);
+    ui_Label_ip = lv_label_create(weather_bgimg);
     lv_label_set_text(ui_Label_ip, "IP.00°");
     lv_obj_add_style(ui_Label_ip, &style2, 0);
-    lv_obj_set_style_text_color(ui_Label_ip, lv_color_hex(0x000000), 0); // 黑色
+    lv_obj_set_style_text_color(ui_Label_ip, lv_color_hex(0x0F3557), 0);
 
-    // last_time 已删除
+    // 底部状态提示胶囊
+    lv_obj_t *st_status_pill = lv_obj_create(standby_screen);
+    lv_obj_remove_style_all(st_status_pill);
+    lv_obj_remove_flag(st_status_pill, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_size(st_status_pill, LV_SIZE_CONTENT, (int32_t)(26 * sy));
+    lv_obj_set_style_max_width(st_status_pill, scr_width - 20, 0);
+    lv_obj_set_style_bg_color(st_status_pill, lv_color_hex(0xFFFFFF), 0);
+    lv_obj_set_style_bg_opa(st_status_pill, 165, 0);
+    lv_obj_set_style_border_color(st_status_pill, lv_color_hex(0xFFFFFF), 0);
+    lv_obj_set_style_border_width(st_status_pill, 1, 0);
+    lv_obj_set_style_radius(st_status_pill, (int32_t)(13 * ui_s), 0);
+    lv_obj_set_style_pad_hor(st_status_pill, (int32_t)(12 * sx), 0);
+    lv_obj_align(st_status_pill, LV_ALIGN_BOTTOM_MID, 0, (int32_t)(-12 * sy));
 
-    // 日历图标已删除
-
-    ui_Label_year = lv_label_create(standby_screen);
-    lv_obj_set_width(ui_Label_year, LV_SIZE_CONTENT);  /// 1
-    lv_obj_set_height(ui_Label_year, LV_SIZE_CONTENT); /// 1
-    lv_obj_set_x(ui_Label_year, (int)(-190 * g_scale));
-    lv_obj_set_y(ui_Label_year, (int)(-185 * g_scale));
-    lv_obj_set_align(ui_Label_year, LV_ALIGN_CENTER);
-    lv_label_set_text(ui_Label_year, "2025");
-    lv_obj_add_style(ui_Label_year, &style, 0);
-    lv_obj_set_style_text_color(ui_Label_year, lv_color_hex(0xFFFFFF),
-                                0); // 白色
-
-    ui_Label_day = lv_label_create(standby_screen);
-    lv_obj_set_width(ui_Label_day, LV_SIZE_CONTENT);  /// 1
-    lv_obj_set_height(ui_Label_day, LV_SIZE_CONTENT); /// 1
-    lv_obj_set_x(ui_Label_day, (int)(-75 * g_scale));
-    lv_obj_set_y(ui_Label_day, (int)(-185 * g_scale));
-    lv_obj_set_align(ui_Label_day, LV_ALIGN_CENTER);
-    lv_label_set_text(ui_Label_day, "0801");
-    lv_obj_add_style(ui_Label_day, &style, 0);
-    lv_obj_set_style_text_color(ui_Label_day, lv_color_hex(0xFFFFFF),
-                                0); // 白色
-
-    // 秒数显示已删除
-
-    ui_Label3 = lv_label_create(standby_screen);
-    lv_obj_set_width(ui_Label3, LV_SIZE_CONTENT);  /// 1
-    lv_obj_set_height(ui_Label3, LV_SIZE_CONTENT); /// 1
-    lv_obj_set_x(ui_Label3, (int)(2 * g_scale));
-    lv_obj_set_y(ui_Label3, (int)(189 * g_scale));
-    lv_obj_set_align(ui_Label3, LV_ALIGN_CENTER);
+    ui_Label3 = lv_label_create(st_status_pill);
     lv_obj_add_style(ui_Label3, &style2, 0);
-    lv_obj_set_style_text_color(ui_Label3, lv_color_hex(0x000000), 0); // 黑色
+    lv_obj_set_style_text_color(ui_Label3, lv_color_hex(0x0F3557), 0);
     lv_label_set_text(ui_Label3, "等待连接");
+    lv_obj_center(ui_Label3);
 
-    LV_IMAGE_DECLARE(ble);
-    LV_IMAGE_DECLARE(cdian2);
-    LV_IMAGE_DECLARE(ble_close);
-
-    // 创建主容器 - Flex Column，垂直排列
+    /* ==================== 主对话页 (main_container · 横屏 280x240 居中大双眼) ==================== */
     main_container = lv_obj_create(lv_screen_active());
     lv_obj_remove_flag(main_container, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_size(main_container, scr_width, scr_height);
-
-    // 清除主容器的 padding 和 margin
     lv_obj_set_style_pad_all(main_container, 0, 0);
     lv_obj_set_style_margin_all(main_container, 0, 0);
-
-    // 使用背景图片（与待机界面相同）
-    LV_IMAGE_DECLARE(background);
     lv_obj_set_style_bg_img_src(main_container, &background, 0);
     lv_obj_set_style_bg_opa(main_container, LV_OPA_COVER, 0);
-    // lv_obj_set_style_bg_opa(main_container, LV_OPA_0, 0);  // 备用：透明背景
     lv_obj_set_style_border_width(main_container, 0, 0);
 
     lv_obj_set_flex_flow(main_container, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_flex_align(main_container,
-                          LV_FLEX_ALIGN_START,      // 主轴靠上对齐
-                          LV_FLEX_ALIGN_CENTER,     // 交叉轴居中
-                          LV_FLEX_ALIGN_CENTER);    // 对齐方式统一
-    lv_obj_set_style_pad_gap(main_container, 0, 0); // 子元素之间为0
+    lv_obj_set_flex_align(main_container, LV_FLEX_ALIGN_START,
+                          LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_gap(main_container, 0, 0);
 
-    // 顶部状态栏容器（Flex Row）
+    // 顶部状态栏（保留左上白色 12:34 + 居中果冻状态胶囊 + 右侧果冻蓝牙与电池）
     header_row = lv_obj_create(main_container);
-    lv_obj_remove_flag(header_row, LV_OBJ_FLAG_SCROLLABLE); // 关闭滚动条
-    lv_obj_set_size(header_row, scr_width, SCALE_DPX(40));  // 固定高度为 40dp
+    lv_obj_remove_flag(header_row, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_size(header_row, scr_width, (int32_t)(34 * sy));
+    lv_obj_set_style_pad_all(header_row, 0, 0);
+    lv_obj_set_style_margin_all(header_row, 0, 0);
+    lv_obj_set_style_bg_opa(header_row, LV_OPA_0, 0);
+    lv_obj_set_style_border_width(header_row, 0, 0);
 #if USING_TOUCH_SWITCH
     lv_obj_add_event_cb(header_row, header_row_event_handler, LV_EVENT_ALL,
                         NULL);
 #endif
 
-    // 清除 header_row 的内边距和外边距
-    lv_obj_set_style_pad_all(header_row, 0, 0);
-    lv_obj_set_style_margin_all(header_row, 0, 0);
-    // 设置 header_row 的背景透明和边框宽度为 0
-    lv_obj_set_style_bg_opa(header_row, LV_OPA_0, 0);
-    lv_obj_set_style_border_width(header_row, 0, 0);
-    lv_obj_set_flex_flow(header_row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(header_row, LV_FLEX_ALIGN_SPACE_BETWEEN,
-                          LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_bg_color(header_row, lv_color_hex(0x000000),
-                              LV_STATE_DEFAULT); // 调试背景色
-    lv_obj_set_style_bg_opa(header_row, LV_OPA_0, LV_STATE_DEFAULT); // 完全透明
-    // 插入一个空白对象作为左边距
-    lv_obj_t *spacer = lv_obj_create(header_row);
-    lv_obj_remove_flag(spacer, LV_OBJ_FLAG_SCROLLABLE); // 关闭滚动条
-    lv_obj_set_style_bg_opa(spacer, LV_OPA_0, 0);
-    lv_obj_set_style_border_width(spacer, 0, 0);
-    lv_obj_set_size(spacer, SCALE_DPX(40), LV_SIZE_CONTENT); // 宽度为 40dp
-
-    // BLE 图标已删除
-
-    // Top Label - 居中显示（覆盖在状态栏中间）
-    global_label1 = lv_label_create(header_row);
-    lv_label_set_long_mode(global_label1, LV_LABEL_LONG_WRAP);
-    lv_obj_add_style(global_label1, &style, 0);
-    lv_obj_set_width(global_label1, LV_PCT(80));
-    lv_obj_set_style_text_align(global_label1, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_align_to(global_label1, header_row, LV_ALIGN_CENTER, 0, 0); // 先居中
-    lv_obj_set_style_translate_x(global_label1, 25, 0); // 再向右偏移25px
-
-    // 时间显示 - 电池图标左边
+    // 左上角：保留原白色时间标签
     chat_time_label = lv_label_create(header_row);
     lv_label_set_text(chat_time_label, "00:00");
-    lv_obj_set_style_text_color(chat_time_label, lv_color_hex(0xFFFFFF),
-                                0); // 白色字体
     lv_obj_add_style(chat_time_label, &style, 0);
-    lv_obj_set_style_translate_x(chat_time_label, -185,
-                                 0); // 向左移动（删除蓝牙图标后调整位置）
+    lv_obj_set_style_text_color(chat_time_label, lv_color_hex(0xFFFFFF), 0);
+    lv_obj_align(chat_time_label, LV_ALIGN_LEFT_MID, (int32_t)(8 * sx), 0);
 
-    // 电池图标 - 放在 header_row 容器中
-    lv_obj_t *battery_outline = lv_obj_create(header_row);
-    lv_obj_set_style_border_width(battery_outline, 2, 0); // 边框宽度
-    lv_obj_set_style_pad_all(battery_outline, 0, 0);      // 内边距
-    lv_obj_set_style_radius(battery_outline, 8, 0);       // 圆角半径
+    // 中间：冰透状态胶囊
+    lv_obj_t *chat_status_pill = lv_obj_create(header_row);
+    lv_obj_remove_style_all(chat_status_pill);
+    lv_obj_remove_flag(chat_status_pill, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(chat_status_pill, LV_OBJ_FLAG_EVENT_BUBBLE);
+    lv_obj_set_size(chat_status_pill, LV_SIZE_CONTENT, (int32_t)(24 * sy));
+    lv_obj_set_style_bg_color(chat_status_pill, lv_color_hex(0xFFFFFF), 0);
+    lv_obj_set_style_bg_opa(chat_status_pill, 178, 0);
+    lv_obj_set_style_border_color(chat_status_pill, lv_color_hex(0xFFFFFF), 0);
+    lv_obj_set_style_border_width(chat_status_pill, 1, 0);
+    lv_obj_set_style_radius(chat_status_pill, (int32_t)(12 * ui_s), 0);
+    lv_obj_set_style_pad_hor(chat_status_pill, (int32_t)(10 * sx), 0);
+    lv_obj_align(chat_status_pill, LV_ALIGN_CENTER, (int32_t)(-8 * sx), 0);
+
+    global_label1 = lv_label_create(chat_status_pill);
+    lv_obj_add_style(global_label1, &style2, 0);
+    lv_obj_set_style_text_color(global_label1, lv_color_hex(0x0F3557), 0);
+    lv_label_set_text(global_label1, "连接中...");
+    lv_obj_center(global_label1);
+
+    // 右侧：果冻蓝牙 + 果冻胶囊电池
+    lv_obj_t *chat_right_row = lv_obj_create(header_row);
+    lv_obj_remove_style_all(chat_right_row);
+    lv_obj_remove_flag(chat_right_row, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(chat_right_row, LV_OBJ_FLAG_EVENT_BUBBLE);
+    lv_obj_set_size(chat_right_row, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(chat_right_row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(chat_right_row, LV_FLEX_ALIGN_END,
+                          LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(chat_right_row, (int32_t)(4 * ui_s), 0);
+    lv_obj_align(chat_right_row, LV_ALIGN_RIGHT_MID, (int32_t)(-8 * sx), 0);
+
+    g_chat_ble_icon = xz_jelly_ble_icon_create(
+        chat_right_row, (int32_t)(22 * ui_s), true);
+
+    lv_obj_t *battery_outline = lv_obj_create(chat_right_row);
+    lv_obj_set_style_border_width(battery_outline, 2, 0);
+    lv_obj_set_style_border_color(battery_outline, lv_color_hex(0xFFFFFF), 0);
+    lv_obj_set_style_bg_color(battery_outline, lv_color_hex(0xFFFFFF), 0);
+    lv_obj_set_style_bg_opa(battery_outline, 175, 0);
+    lv_obj_set_style_pad_all(battery_outline, 0, 0);
+    lv_obj_set_style_radius(battery_outline, (int32_t)(10 * ui_s), 0);
     lv_obj_clear_flag(battery_outline, LV_OBJ_FLAG_SCROLLABLE);
-#ifdef LCD_USING_ST7789
     lv_obj_set_size(battery_outline, OUTLINE_W_ST7789, OUTLINE_H_ST7789);
-#else  // LCD_USING_ST7789
-    lv_obj_set_size(battery_outline, OUTLINE_W * g_scale, OUTLINE_H * g_scale);
-    rt_kprintf("Battery outline sizedefualt: %d x %d\n", OUTLINE_W * g_scale,
-               OUTLINE_H * g_scale);
-#endif // defualt
     lv_obj_add_flag(battery_outline, LV_OBJ_FLAG_EVENT_BUBBLE);
-    lv_obj_set_style_translate_x(battery_outline, 5, 0); // 向右移动5像素
 
-/*---------------------------------下滑菜单-----------------*/
+/*---------------------------------下滑菜单（深色半透保障可读性）-----------------*/
 #define CONT_W scr_width
 #define CONT_H scr_height
 #define CONT_W_PER(x) ((CONT_W) * (x) / 100)
@@ -1186,24 +1129,24 @@ rt_err_t xiaozhi_ui_obj_init()
     col_dsc[1] = CONT_W_PER(24);
     col_dsc[3] = CONT_W_PER(10);
 
-    static int32_t row_dsc[] = {0, 0, 0, 0, 0, 0, 0, LV_GRID_TEMPLATE_LAST};
-    row_dsc[0] = CONT_H_PER(4);               // 第0行：4%高度
-    row_dsc[1] = row_dsc[2] = CONT_H_PER(12); // 第1、2行：各12%高度
-    row_dsc[3] = row_dsc[4] = CONT_H_PER(8);  // 第3、4行：各8%高度
-    row_dsc[5] = CONT_H_PER(8);               // 第5行：8%高度
-    row_dsc[6] = CONT_H_PER(8);               // 第6行：8%高度，用于版本号
-    row_dsc[7] = CONT_H_PER(8);               // 第7行：8%高度，用于新版本号
+    static int32_t row_dsc[] = {0, 0, 0, 0, 0, 0, 0, 0, LV_GRID_TEMPLATE_LAST};
+    row_dsc[0] = CONT_H_PER(4);
+    row_dsc[1] = row_dsc[2] = CONT_H_PER(12);
+    row_dsc[3] = row_dsc[4] = CONT_H_PER(8);
+    row_dsc[5] = CONT_H_PER(8);
+    row_dsc[6] = CONT_H_PER(8);
+    row_dsc[7] = CONT_H_PER(8);
     cont = lv_obj_create(lv_screen_active());
     lv_obj_remove_style_all(cont);
     lv_obj_set_style_grid_column_dsc_array(cont, col_dsc, 0);
     lv_obj_set_style_grid_row_dsc_array(cont, row_dsc, 0);
     lv_obj_set_size(cont, CONT_W, CONT_H);
-    lv_obj_set_style_bg_color(cont, lv_color_make(0X88, 0X88, 0X88), 0);
-    lv_obj_set_style_bg_opa(cont, LV_OPA_0, 0); // 全透明背景
+    lv_obj_set_style_bg_color(cont, lv_color_hex(0x0F172A), 0);
+    lv_obj_set_style_bg_opa(cont, 215, 0);
     lv_obj_set_pos(cont, 0, -CONT_H);
     lv_obj_set_layout(cont, LV_LAYOUT_GRID);
     lv_obj_set_scrollbar_mode(cont, LV_SCROLLBAR_MODE_OFF);
-    lv_obj_set_style_pad_row(cont, 20, 0);
+    lv_obj_set_style_pad_row(cont, 10, 0);
 #if USING_TOUCH_SWITCH
     lv_obj_add_event_cb(cont, cont_event_handler, LV_EVENT_ALL, NULL);
 #endif
@@ -1229,132 +1172,111 @@ rt_err_t xiaozhi_ui_obj_init()
 
     // 创建弹框（初始隐藏）
     update_confirm_popup = lv_obj_create(lv_screen_active());
-    lv_obj_set_size(update_confirm_popup, 300, 200);
+    lv_obj_set_size(update_confirm_popup, (int32_t)(230 * sx), (int32_t)(160 * sy));
     lv_obj_center(update_confirm_popup);
-    lv_obj_set_style_bg_color(update_confirm_popup, lv_color_hex(0x202020), 0);
-    lv_obj_set_style_border_color(update_confirm_popup, lv_color_hex(0x00a0ff),
-                                  0);
+    lv_obj_set_style_bg_color(update_confirm_popup, lv_color_hex(0x0F172A), 0);
+    lv_obj_set_style_bg_opa(update_confirm_popup, 235, 0);
+    lv_obj_set_style_border_color(update_confirm_popup, lv_color_hex(0x38BDF8), 0);
     lv_obj_set_style_border_width(update_confirm_popup, 2, 0);
-    lv_obj_set_style_radius(update_confirm_popup, 10, 0);
-    lv_obj_add_flag(update_confirm_popup, LV_OBJ_FLAG_HIDDEN); // 初始隐藏
+    lv_obj_set_style_radius(update_confirm_popup, 14, 0);
+    lv_obj_add_flag(update_confirm_popup, LV_OBJ_FLAG_HIDDEN);
 
-    // 创建提示文本
     update_confirm_label = lv_label_create(update_confirm_popup);
     lv_label_set_text(update_confirm_label, "提示");
-    lv_obj_align(update_confirm_label, LV_ALIGN_TOP_MID, 0, 20);
-    lv_obj_set_style_text_color(update_confirm_label, lv_color_hex(0xFFFFFF),
-                                0);
+    lv_obj_align(update_confirm_label, LV_ALIGN_TOP_MID, 0, 16);
+    lv_obj_set_style_text_color(update_confirm_label, lv_color_hex(0xFFFFFF), 0);
     lv_obj_add_style(update_confirm_label, &style, 0);
 
-    // 创建更新按钮
     update_button = lv_button_create(update_confirm_popup);
-    lv_obj_set_size(update_button, 100, 40);
-    lv_obj_align(update_button, LV_ALIGN_BOTTOM_MID, -60, -20);
+    lv_obj_set_size(update_button, 86, 34);
+    lv_obj_align(update_button, LV_ALIGN_BOTTOM_MID, -50, -14);
     lv_obj_add_event_cb(update_button, update_confirm_button_event_handler,
                         LV_EVENT_CLICKED, NULL);
 
-    // 创建更新按钮文本
     lv_obj_t *update_button_label = lv_label_create(update_button);
     lv_label_set_text(update_button_label, "更新");
     lv_obj_center(update_button_label);
     lv_obj_add_style(update_button_label, &style, 0);
 
-    // 创建取消按钮
     cancel_button = lv_button_create(update_confirm_popup);
-    lv_obj_set_size(cancel_button, 100, 40);
-    lv_obj_align(cancel_button, LV_ALIGN_BOTTOM_MID, 60, -20);
+    lv_obj_set_size(cancel_button, 86, 34);
+    lv_obj_align(cancel_button, LV_ALIGN_BOTTOM_MID, 50, -14);
     lv_obj_add_event_cb(cancel_button, update_confirm_button_event_handler,
                         LV_EVENT_CLICKED, NULL);
 
-    // 创建取消按钮文本
     lv_obj_t *cancel_button_label = lv_label_create(cancel_button);
     lv_label_set_text(cancel_button_label, "取消");
     lv_obj_center(cancel_button_label);
     lv_obj_add_style(cancel_button_label, &style, 0);
 
-    /*------------------电池---------------------*/
+    /*------------------对话页果冻胶囊电池内部---------------------*/
     g_battery_fill = lv_obj_create(battery_outline);
     lv_obj_set_style_outline_width(g_battery_fill, 0, 0);
     lv_obj_set_style_outline_pad(g_battery_fill, 0, 0);
     lv_obj_set_style_border_width(g_battery_fill, 0, 0);
-    lv_obj_set_style_bg_color(g_battery_fill, lv_color_hex(0x00ff00),
-                              0); // 初始绿色
-
-#ifdef LCD_USING_ST7789
+    lv_obj_set_style_bg_color(g_battery_fill, lv_color_hex(0x34D399), 0);
     lv_obj_set_size(g_battery_fill, OUTLINE_W_ST7789 - 4, OUTLINE_H_ST7789 - 4);
-#else  // LCD_USING_ST7789
-    lv_obj_set_size(g_battery_fill, OUTLINE_W * g_scale - 4,
-                    OUTLINE_H * g_scale - 4);
-#endif // defualt
-
-    lv_obj_set_style_border_width(g_battery_fill, 0, 0);
-    lv_obj_set_style_radius(g_battery_fill, 8, 0);
+    lv_obj_set_style_radius(g_battery_fill, 7, 0);
     lv_obj_align(g_battery_fill, LV_ALIGN_LEFT_MID, 0, 0);
     lv_obj_clear_flag(g_battery_fill, LV_OBJ_FLAG_SCROLLABLE);
 
     g_battery_label = lv_label_create(battery_outline);
-    // lv_obj_add_style(g_battery_label, &style_battery, 0);
     lv_label_set_text_fmt(g_battery_label, "%d%%", g_battery_level);
+    lv_obj_set_style_text_color(g_battery_label, lv_color_hex(0x0F3557), 0);
+    lv_obj_set_style_text_font(g_battery_label, font_medium, 0);
     lv_obj_align(g_battery_label, LV_ALIGN_CENTER, 0, 0);
 
-    // 充电图标
-    //  charging_icon = lv_img_create(header_row); // 原来是在header_row
-    charging_icon = lv_img_create(battery_outline); // 改为在电池框内
-    lv_img_set_src(charging_icon, &cdian2);
-    lv_obj_set_size(charging_icon, 32, 32);
-    lv_obj_add_flag(charging_icon, LV_OBJ_FLAG_HIDDEN); // 初始隐藏
-    lv_obj_align(charging_icon, LV_ALIGN_RIGHT_MID, 8,
-                 0); // 电池框左侧，稍微有点间距
+    charging_icon = xz_jelly_charge_icon_create(battery_outline, (int32_t)(14 * ui_s));
+    lv_obj_add_flag(charging_icon, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_align(charging_icon, LV_ALIGN_RIGHT_MID, -2, 0);
 
-    // 插入右侧空白对象用于对称布局
-    lv_obj_t *spacer_right = lv_obj_create(header_row);
-    lv_obj_remove_flag(spacer_right, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_style_bg_opa(spacer_right, LV_OPA_0, 0);
-    lv_obj_set_style_border_width(spacer_right, 0, 0);
-    lv_obj_set_size(spacer_right, SCALE_DPX(50),
-                    LV_SIZE_CONTENT); // 宽度为 50dp
-
-    // ====== 中间 GIF 图片容器 img_container ======
+    // ====== 中间：居中玻璃果冻猫大双眼 ======
     img_container = lv_obj_create(main_container);
     lv_obj_remove_flag(img_container, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_size(img_container, scr_width,
-                    scr_height * 0.45); // 增大高度确保内容可见
-    lv_obj_set_style_bg_color(img_container, lv_color_hex(0x000000),
-                              LV_STATE_DEFAULT); // 调试用绿色背景
-    lv_obj_set_style_bg_opa(img_container, LV_OPA_0,
-                            LV_STATE_DEFAULT); // 全透明
+    lv_obj_set_size(img_container, scr_width, (int32_t)(126 * sy));
+    lv_obj_set_style_bg_opa(img_container, LV_OPA_0, 0);
     lv_obj_set_style_pad_all(img_container, 0, 0);
     lv_obj_set_style_margin_all(img_container, 0, 0);
     lv_obj_set_style_border_width(img_container, 0, 0);
 
-    // gif  Emoji - 居中显示
-    seqimg = lv_seqimg_create(img_container);
-    lv_seqimg_src_array(seqimg, angry, 57);
-    lv_seqimg_set_period(seqimg, 30);             // 每帧间隔 100ms
-    lv_obj_align(seqimg, LV_ALIGN_CENTER, 0, 10); // 向下偏移10像素
-    lv_img_set_zoom(seqimg, (int)(LV_SCALE_NONE * 1.2 * g_scale)); // 放大20%
-    lv_seqimg_play(seqimg);                                        // 开始播放
+    g_main_face = xz_jelly_face_create(
+        img_container, (int32_t)(212 * sx), (int32_t)(108 * sy));
+    if (g_main_face)
+    {
+        lv_obj_align(xz_jelly_face_get_obj(g_main_face), LV_ALIGN_CENTER, 0, 0);
+    }
 
-    // ====== 底部文本容器 text_container 占 40% 屏幕高度 ======
-
+    // ====== 底部：宽幅冰透玻璃字幕卡片 ======
     lv_obj_t *text_container = lv_obj_create(main_container);
     lv_obj_remove_flag(text_container, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_size(text_container, scr_width, scr_height * 0.45); // 调整高度
-    lv_obj_set_style_bg_color(text_container, lv_color_hex(0x000000),
-                              LV_STATE_DEFAULT); // 蓝色调试背景
-    lv_obj_set_style_bg_opa(text_container, LV_OPA_0,
-                            LV_STATE_DEFAULT); // 全透明
+    lv_obj_set_size(text_container, scr_width, (int32_t)(80 * sy));
+    lv_obj_set_style_bg_opa(text_container, LV_OPA_0, 0);
     lv_obj_set_style_pad_all(text_container, 0, 0);
     lv_obj_set_style_margin_all(text_container, 0, 0);
     lv_obj_set_style_border_width(text_container, 0, 0);
 
-    // Output Label - 紧贴 emoji 下方
-    global_label2 = lv_label_create(text_container);
+    lv_obj_t *subtitle_card = lv_obj_create(text_container);
+    lv_obj_remove_style_all(subtitle_card);
+    lv_obj_remove_flag(subtitle_card, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_size(subtitle_card, scr_width - (int32_t)(16 * sx), (int32_t)(66 * sy));
+    lv_obj_set_style_bg_color(subtitle_card, lv_color_hex(0xFFFFFF), 0);
+    lv_obj_set_style_bg_grad_color(subtitle_card, lv_color_hex(0xE0F2FE), 0);
+    lv_obj_set_style_bg_grad_dir(subtitle_card, LV_GRAD_DIR_VER, 0);
+    lv_obj_set_style_bg_opa(subtitle_card, 185, 0);
+    lv_obj_set_style_border_color(subtitle_card, lv_color_hex(0xFFFFFF), 0);
+    lv_obj_set_style_border_width(subtitle_card, 2, 0);
+    lv_obj_set_style_radius(subtitle_card, (int32_t)(16 * ui_s), 0);
+    lv_obj_set_style_pad_hor(subtitle_card, (int32_t)(10 * sx), 0);
+    lv_obj_set_style_pad_ver(subtitle_card, (int32_t)(4 * sy), 0);
+    lv_obj_align(subtitle_card, LV_ALIGN_CENTER, 0, (int32_t)(-2 * sy));
+
+    global_label2 = lv_label_create(subtitle_card);
     lv_label_set_long_mode(global_label2, LV_LABEL_LONG_WRAP);
     lv_obj_add_style(global_label2, &style, 0);
-    lv_obj_set_width(global_label2, LV_PCT(90));
+    lv_obj_set_style_text_color(global_label2, lv_color_hex(0x0F3557), 0);
+    lv_obj_set_width(global_label2, LV_PCT(100));
     lv_obj_set_style_text_align(global_label2, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_align(global_label2, LV_ALIGN_TOP_MID, 0, 20); // 恢复正常偏移
+    lv_obj_center(global_label2);
 
     show_startup_animation();
 
@@ -1827,6 +1749,7 @@ static void pm_event_handler(gui_pm_event_type_t event)
     case GUI_PM_EVT_SUSPEND:
     {
         LOG_I("in GUI_PM_EVT_SUSPEND");
+        xz_jelly_face_set_paused(g_main_face, true);
         lv_timer_enable(false);
         g_low_power_mode = true;
         break;
@@ -1847,6 +1770,7 @@ static void pm_event_handler(gui_pm_event_type_t event)
         }
 
         lv_timer_enable(true);
+        xz_jelly_face_set_paused(g_main_face, (now_screen == standby_screen));
         if (ui_sleep_timer)
         {
             lv_timer_delete(ui_sleep_timer);
@@ -1899,74 +1823,79 @@ void pm_ui_init()
     gui_pm_init(lcd_device, pm_event_handler);
 #endif
 }
+void xiaozhi_ui_set_standby_ble(bool connected)
+{
+    xz_jelly_ble_icon_set_connected(g_standby_ble_icon, connected);
+    xz_jelly_ble_icon_set_connected(g_chat_ble_icon, connected);
+}
+
+void xiaozhi_ui_set_standby_net(bool connected)
+{
+    xz_jelly_net_icon_set_connected(g_standby_net_icon, connected);
+}
+
+void xiaozhi_ui_set_weather_code(const char *code)
+{
+    xz_jelly_weather_icon_set_code(g_weather_icon, code);
+}
+
 void xiaozhi_update_battery_level(int level)
 {
     // 确保电量在 0 到 100 之间
     g_battery_level = level;
     if (g_battery_fill)
     {
-#ifdef LCD_USING_ST7789
-        int width =
-            (OUTLINE_W_ST7789 - 4) * g_battery_level / 100; // 计算填充宽度
-#else                                                       // LCD_USING_ST7789
-        int width =
-            (OUTLINE_W * g_scale - 4) * g_battery_level / 100; // 计算填充宽度
-#endif
+        int width = (OUTLINE_W_ST7789 - 4) * g_battery_level / 100;
 
         if (width < 2 && g_battery_level > 0)
             width = 2;                           // 最小宽度为 2
         lv_obj_set_width(g_battery_fill, width); // 根据电量设置填充宽度
 
-        // 更新颜色
+        // 更新颜色（玻璃果冻配色）
         if (g_battery_level <= 20)
         {
-            lv_obj_set_style_bg_color(g_battery_fill, lv_color_hex(0xff0000),
-                                      0); // 红色
+            lv_obj_set_style_bg_color(g_battery_fill, lv_color_hex(0xFB7185), 0);
+        }
+        else if (g_battery_level <= 50)
+        {
+            lv_obj_set_style_bg_color(g_battery_fill, lv_color_hex(0xFBBF24), 0);
         }
         else
         {
-            lv_obj_set_style_bg_color(g_battery_fill, lv_color_hex(0xff00),
-                                      0); // 绿色
+            lv_obj_set_style_bg_color(g_battery_fill, lv_color_hex(0x34D399), 0);
         }
     }
 
     if (g_battery_label)
     {
-        // rt_kprintf("Updating battery label: %d\n", g_battery_level);
-        lv_label_set_text_fmt(g_battery_label, "%d%%",
-                              g_battery_level); // 更新电量标签
+        lv_label_set_text_fmt(g_battery_label, "%d%%", g_battery_level);
     }
 
     // 状态栏的环形电池显示
     if (battery_arc)
     {
-        lv_arc_set_value(battery_arc, g_battery_level); // 更新圆弧电量显示
+        lv_arc_set_value(battery_arc, g_battery_level);
 
-        // 根据电量改变颜色
         if (g_battery_level <= 20)
         {
-            // 低电量红色
-            lv_obj_set_style_arc_color(battery_arc, lv_color_hex(0xCC0000),
+            lv_obj_set_style_arc_color(battery_arc, lv_color_hex(0xFB7185),
                                        LV_PART_INDICATOR);
         }
         else if (g_battery_level <= 50)
         {
-            // 中等电量黄色
-            lv_obj_set_style_arc_color(battery_arc, lv_color_hex(0xCCCC00),
+            lv_obj_set_style_arc_color(battery_arc, lv_color_hex(0xFBBF24),
                                        LV_PART_INDICATOR);
         }
         else
         {
-            // 高电量绿色
-            lv_obj_set_style_arc_color(battery_arc, lv_color_hex(0x00CC00),
+            lv_obj_set_style_arc_color(battery_arc, lv_color_hex(0x34D399),
                                        LV_PART_INDICATOR);
         }
     }
 
-    // 更新电池电量百分比文本
     if (battery_percent_label)
     {
-        lv_label_set_text_fmt(battery_percent_label, "%d%%", g_battery_level);
+        lv_label_set_text_fmt(battery_percent_label, "%d", g_battery_level);
     }
 }
 
@@ -2218,24 +2147,8 @@ void xiaozhi_ui_task(void *args)
             case UI_MSG_STANDBY_EMOJI:
                 if (msg->data)
                 {
-                    if (strcmp(msg->data, "sleepy") == 0)
-                    {
-                        if (img_emoji)
-                        {
-                            lv_img_set_src(
-                                img_emoji,
-                                &sleepy2); // 使用睡眠表情表示小智未连接
-                        }
-                    }
-                    else if (strcmp(msg->data, "funny") == 0)
-                    {
-                        if (img_emoji)
-                        {
-                            lv_img_set_src(
-                                img_emoji,
-                                &funny2); // 使用睡眠表情表示小智未连接
-                        }
-                    }
+                    // 待机页迷你小表情同步支持全部小智情绪
+                    xz_jelly_mini_face_set_emotion_str(g_standby_face, msg->data);
                 }
                 break;
             case UI_MSG_SWITCH_TO_STANDBY:
@@ -2246,6 +2159,7 @@ void xiaozhi_ui_task(void *args)
                     lv_obj_set_parent(update_confirm_popup, lv_screen_active());
                     lv_obj_move_foreground(cont);
                 }
+                xz_jelly_face_set_paused(g_main_face, true);
 
                 // mic关闭，开启KWS
                 xz_aec_mic_close(thiz);
@@ -2291,6 +2205,7 @@ void xiaozhi_ui_task(void *args)
                     lv_obj_set_parent(update_confirm_popup, lv_screen_active());
                     lv_obj_move_foreground(cont);
                 }
+                xz_jelly_face_set_paused(g_main_face, false);
                 // mic开启，关闭KWS
                 xz_aec_mic_open(thiz);
                 if (g_kws_force_exit)
@@ -2309,6 +2224,23 @@ void xiaozhi_ui_task(void *args)
                 if (msg->data)
                 {
                     lv_label_set_text(global_label1, msg->data);
+                    if (strstr(msg->data, "聆听") != NULL)
+                    {
+                        xz_jelly_face_set_voice_mode(g_main_face, XZ_VOICE_LISTENING);
+                    }
+                    else if (strstr(msg->data, "讲话") != NULL)
+                    {
+                        xz_jelly_face_set_voice_mode(g_main_face, XZ_VOICE_SPEAKING);
+                    }
+                    else if (strstr(msg->data, "休眠") != NULL ||
+                             strstr(msg->data, "睡眠") != NULL)
+                    {
+                        xz_jelly_face_set_voice_mode(g_main_face, XZ_VOICE_SLEEPING);
+                    }
+                    else
+                    {
+                        xz_jelly_face_set_voice_mode(g_main_face, XZ_VOICE_IDLE);
+                    }
                 }
                 break;
             case UI_MSG_CHAT_OUTPUT:
@@ -2391,6 +2323,9 @@ void xiaozhi_ui_task(void *args)
                         {
                             lv_obj_clear_flag(standby_charging_icon,
                                               LV_OBJ_FLAG_HIDDEN);
+                            if (battery_percent_label)
+                                lv_obj_add_flag(battery_percent_label,
+                                                LV_OBJ_FLAG_HIDDEN);
                             rt_kprintf("显示待机界面充电图标 (电量: %d%%)\n",
                                        g_battery_level);
                         }
@@ -2398,6 +2333,9 @@ void xiaozhi_ui_task(void *args)
                         {
                             lv_obj_add_flag(standby_charging_icon,
                                             LV_OBJ_FLAG_HIDDEN);
+                            if (battery_percent_label)
+                                lv_obj_clear_flag(battery_percent_label,
+                                                  LV_OBJ_FLAG_HIDDEN);
                             if (is_charging && g_battery_level >= 100)
                             {
                                 rt_kprintf("电量已满，隐藏待机界面充电图标 "
@@ -2415,139 +2353,17 @@ void xiaozhi_ui_task(void *args)
             case UI_MSG_UPDATE_EMOJI:
                 if (msg->data)
                 {
-                    if (strcmp(msg->data, "neutral") == 0)
-                    {
-                        lv_seqimg_src_array(seqimg, neutral,
-                                            sizeof(neutral) /
-                                                sizeof(neutral[0]));
-                    }
-                    else if (strcmp(msg->data, "happy") == 0)
-                    {
-                        lv_seqimg_src_array(seqimg, funny,
-                                            sizeof(funny) / sizeof(funny[0]));
-                    }
-                    else if (strcmp(msg->data, "laughing") == 0)
-                    {
-                        lv_seqimg_src_array(seqimg, funny,
-                                            sizeof(funny) / sizeof(funny[0]));
-                    }
-                    else if (strcmp(msg->data, "funny") == 0)
-                    {
-                        lv_seqimg_src_array(seqimg, funny,
-                                            sizeof(funny) / sizeof(funny[0]));
-                    }
-                    else if (strcmp(msg->data, "sad") == 0)
-                    {
-                        lv_seqimg_src_array(seqimg, crying,
-                                            sizeof(crying) / sizeof(crying[0]));
-                    }
-                    else if (strcmp(msg->data, "angry") == 0)
-                    {
-                        lv_seqimg_src_array(seqimg, angry,
-                                            sizeof(angry) / sizeof(angry[0]));
-                    }
-                    else if (strcmp(msg->data, "crying") == 0)
-                    {
-                        lv_seqimg_src_array(seqimg, crying,
-                                            sizeof(crying) / sizeof(crying[0]));
-                    }
-                    else if (strcmp(msg->data, "loving") == 0)
-                    {
-                        lv_seqimg_src_array(seqimg, loving,
-                                            sizeof(loving) / sizeof(loving[0]));
-                    }
-                    else if (strcmp(msg->data, "embarrassed") == 0)
-                    {
-                        lv_seqimg_src_array(seqimg, embarrassed,
-                                            sizeof(embarrassed) /
-                                                sizeof(embarrassed[0]));
-                    }
-                    else if (strcmp(msg->data, "surprised") == 0)
-                    {
-                        lv_seqimg_src_array(seqimg, surprised,
-                                            sizeof(surprised) /
-                                                sizeof(surprised[0]));
-                    }
-                    else if (strcmp(msg->data, "shocked") == 0)
-                    {
-                        lv_seqimg_src_array(seqimg, surprised,
-                                            sizeof(surprised) /
-                                                sizeof(surprised[0]));
-                    }
-                    else if (strcmp(msg->data, "thinking") == 0)
-                    {
-                        lv_seqimg_src_array(seqimg, thinking,
-                                            sizeof(thinking) /
-                                                sizeof(thinking[0]));
-                    }
-                    else if (strcmp(msg->data, "winking") == 0)
-                    {
-                        lv_seqimg_src_array(seqimg, loving,
-                                            sizeof(loving) / sizeof(loving[0]));
-                    }
-                    else if (strcmp(msg->data, "cool") == 0)
-                    {
-                        lv_seqimg_src_array(seqimg, cool,
-                                            sizeof(cool) / sizeof(cool[0]));
-                    }
-                    else if (strcmp(msg->data, "relaxed") == 0)
-                    {
-                        lv_seqimg_src_array(seqimg, cool,
-                                            sizeof(cool) / sizeof(cool[0]));
-                    }
-                    else if (strcmp(msg->data, "delicious") == 0)
-                    {
-                        lv_seqimg_src_array(seqimg, loving,
-                                            sizeof(loving) / sizeof(loving[0]));
-                    }
-                    else if (strcmp(msg->data, "kissy") == 0)
-                    {
-                        lv_seqimg_src_array(seqimg, kissy,
-                                            sizeof(kissy) / sizeof(kissy[0]));
-                    }
-                    else if (strcmp(msg->data, "confident") == 0)
-                    {
-                        lv_seqimg_src_array(seqimg, cool,
-                                            sizeof(cool) / sizeof(cool[0]));
-                    }
-                    else if (strcmp(msg->data, "sleepy") == 0)
-                    {
-                        lv_seqimg_src_array(seqimg, sleepy,
-                                            sizeof(sleepy) / sizeof(sleepy[0]));
-                    }
-                    else if (strcmp(msg->data, "silly") == 0)
-                    {
-                        lv_seqimg_src_array(seqimg, thinking,
-                                            sizeof(thinking) /
-                                                sizeof(thinking[0]));
-                    }
-                    else if (strcmp(msg->data, "confused") == 0)
-                    {
-                        lv_seqimg_src_array(seqimg, thinking,
-                                            sizeof(thinking) /
-                                                sizeof(thinking[0]));
-                    }
-                    else
-                    {
-                        lv_seqimg_src_array(
-                            seqimg, neutral,
-                            sizeof(neutral) /
-                                sizeof(neutral[0])); // common emoji is neutral
-                    }
+                    // 主对话页与待机页迷你小表情均支持完整小智多表情映射
+                    xz_jelly_face_set_emotion_str(g_main_face, msg->data);
+                    xz_jelly_mini_face_set_emotion_str(g_standby_face, msg->data);
                 }
                 break;
             case UI_MSG_UPDATE_BLE:
-                // 对话界面蓝牙图标已删除，添加空指针检查
-                if (msg->data && global_img_ble != NULL)
+                if (msg->data)
                 {
-                    if (strcmp(msg->data, "open") == 0)
-                    {
-                        lv_img_set_src(global_img_ble, &ble);
-                    }
-                    else if (strcmp(msg->data, "close") == 0)
-                    {
-                        lv_img_set_src(global_img_ble, &ble_close);
-                    }
+                    bool ble_on = (strcmp(msg->data, "open") == 0);
+                    xz_jelly_ble_icon_set_connected(g_chat_ble_icon, ble_on);
+                    xz_jelly_ble_icon_set_connected(g_standby_ble_icon, ble_on);
                 }
                 break;
             case UI_MSG_TTS_OUTPUT:

@@ -19,7 +19,6 @@
 #include "bt_connection_manager.h"
 #include "bt_env.h"
 #include "./mcp/mcp_api.h"
-#include "lv_seqimg.h"
 #include "xiaozhi_ui.h"
 #include "../weather/weather.h"
 #include "xiaozhi_audio.h"
@@ -70,7 +69,6 @@ extern rt_timer_t update_weather_ui_timer;
 extern uint8_t aec_enabled;
 extern const unsigned char xiaozhi_font[];
 extern const int xiaozhi_font_size;
-extern const lv_image_dsc_t cdian2; 
 extern const lv_image_dsc_t startup_logo;  //开机动画图标
 extern lv_obj_t *standby_screen;
 extern lv_obj_t *cont;

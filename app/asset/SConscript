@@ -4,34 +4,16 @@ from building import *
 import rtconfig
 
 cwd = GetCurrentDir()
-list = os.listdir(cwd)
 objs = []
 objs_ezip = []
 
-objs_ezip += Glob('*.png')
-objs_ezip += Glob('./angry/*.png')
-objs_ezip += Glob('./confident/*.png')
-objs_ezip += Glob('./confused/*.png')
-objs_ezip += Glob('./cool/*.png')
-objs_ezip += Glob('./crying/*.png')
-objs_ezip += Glob('./delicious/*.png')
-objs_ezip += Glob('./embarrassed/*.png')
-objs_ezip += Glob('./funny/*.png')
-objs_ezip += Glob('./happy/*.png')
-objs_ezip += Glob('./kissy/*.png')
-objs_ezip += Glob('./laughing/*.png')
-objs_ezip += Glob('./loving/*.png')
-objs_ezip += Glob('./neutral/*.png')
-objs_ezip += Glob('./relaxed/*.png')
-objs_ezip += Glob('./sad/*.png')
-objs_ezip += Glob('./shocked/*.png')
-objs_ezip += Glob('./silly/*.png')
-objs_ezip += Glob('./sleepy/*.png')
-objs_ezip += Glob('./surprised/*.png')
-objs_ezip += Glob('./thinking/*.png')
-objs_ezip += Glob('./winking/*.png')
-objs_ezip += Glob('./time/*.png')
-objs_ezip += Glob('./weather/*.png')
+# 保留背景、开机 Logo、低电警告及待机多色时间数字图片；
+# 其余表情、蓝牙、网络、充电及天气图标已全部迁移至纯代码 LVGL (xiaozhi_jelly_ui.c)
+objs_ezip += Glob('background.png')
+objs_ezip += Glob('startup_logo.png')
+objs_ezip += Glob('no_power2.png')
+objs_ezip += Glob('./time/img_*.png')
+
 def align_to_power_of_two_and_str(num):
     power = 1
     while power < num:
@@ -57,14 +39,11 @@ if GetDepend('LV_FB_LINE_NUM'):
 else:
     ers_v = '128'
 
-
 objs += Env.ImgResource(objs_ezip, img_flags+' -cfile 2 -dpt 1')
-
 
 if GetOption('no_cc'):
     objs = []
-    
-objs = DefineGroup('resource', objs, depend = ['PKG_USING_LITTLEVGL2RTT'])  
+
+objs = DefineGroup('resource', objs, depend = ['PKG_USING_LITTLEVGL2RTT'])
 
 Return ('objs')
-

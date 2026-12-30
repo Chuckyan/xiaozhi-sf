@@ -37,6 +37,7 @@
 #include "gui_app_pm.h"
 #include "lv_display.h"
 #include "xiaozhi_ui.h"
+#include "xiaozhi_jelly_ui.h"
 #include "xiaozhi_websocket.h"
 #include "xiaozhi_audio.h"
 #include "log.h"
@@ -638,6 +639,25 @@ static void audio_write_and_wait(xz_audio_t *thiz, uint8_t *data,
     // 运行本地 4 级参量 EQ 与平滑防破音 DSP 增强
     xz_audio_dsp_process((int16_t *)data, data_len / 2);
 
+    // 采集短时峰值幅度 (0..100) 驱动玻璃果冻猫讲话气泡口型动画
+    {
+        const int16_t *pcm_s = (const int16_t *)data;
+        uint32_t sample_cnt = data_len / 2;
+        int32_t peak = 0;
+        for (uint32_t i = 0; i < sample_cnt; i += 16)
+        {
+            int32_t v = pcm_s[i];
+            if (v < 0)
+                v = -v;
+            if (v > peak)
+                peak = v;
+        }
+        uint32_t lvl = (uint32_t)peak * 100 / 24000;
+        if (lvl > 100)
+            lvl = 100;
+        xz_jelly_ui_set_audio_level((uint8_t)lvl);
+    }
+
 #if PKG_XIAOZHI_USING_AEC
     uint32_t bytes;
     if (thiz->resample)
@@ -1081,6 +1101,7 @@ void xz_speaker_close(xz_audio_t *thiz)
 #if PKG_XIAOZHI_USING_AEC
     LOG_I("speaker off");
     xiaozhi_ui_chat_status("\u5f85\u547d\u4e2d...");
+    xz_jelly_ui_set_audio_level(0);
     thiz->is_tx_enable = 0;
     rt_enter_critical();
     rt_slist_t *idle;
@@ -1091,6 +1112,7 @@ void xz_speaker_close(xz_audio_t *thiz)
     }
     rt_exit_critical();
 #else
+    xz_jelly_ui_set_audio_level(0);
     if (thiz->speaker)
     {
         for (int i = 0; i < 1000; i++)
