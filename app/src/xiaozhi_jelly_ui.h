@@ -61,7 +61,10 @@ typedef struct xz_jelly_weather_icon xz_jelly_weather_icon_t;
 xz_emotion_t xz_emotion_from_str(const char *str);
 xz_weather_cat_t xz_weather_cat_from_code(const char *code);
 
-/* 音频线程安全写入短时音量包络 (0..100)，用于驱动果冻气泡嘴/声波 */
+/* 绑定中文字体（用于 "?"、"Z" 角标等文本），传 NULL 时使用默认字体 */
+void xz_jelly_ui_set_font(const lv_font_t *font);
+
+/* 音频线程安全写入短时音量包络 (0..100)，用于驱动讲话口型张合动画 */
 void xz_jelly_ui_set_audio_level(uint8_t level);
 
 /* 主对话页：玻璃果冻猫大双眼（纯 LVGL 代码绘制，无 PNG） */

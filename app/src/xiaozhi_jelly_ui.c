@@ -14,6 +14,7 @@ typedef struct
 {
     uint32_t eye_top;
     uint32_t eye_bot;
+    uint32_t pupil;
     uint32_t accent;
     uint8_t blush_opa;
 } xz_emo_palette_t;
@@ -44,26 +45,32 @@ static const xz_emo_map_t k_emo_map[] = {
 };
 
 static const xz_emo_palette_t k_emo_palettes[XZ_EMO_COUNT] = {
-    [XZ_EMO_NEUTRAL] = {0x38BDF8, 0x2563EB, 0x2563EB, 130},
-    [XZ_EMO_HAPPY] = {0xFBBF24, 0xF97316, 0xEA580C, 165},
-    [XZ_EMO_LAUGHING] = {0xFCD34D, 0xF97316, 0xEA580C, 180},
-    [XZ_EMO_LOVING] = {0xFB7185, 0xEC4899, 0xDB2777, 210},
-    [XZ_EMO_KISSY] = {0xF472B6, 0xE11D48, 0xDB2777, 200},
-    [XZ_EMO_WINKING] = {0x38BDF8, 0x6366F1, 0x4F46E5, 165},
-    [XZ_EMO_ANGRY] = {0xFB7185, 0xE11D48, 0xBE123C, 195},
-    [XZ_EMO_SAD] = {0x93C5FD, 0x4F46E5, 0x4338CA, 95},
-    [XZ_EMO_CRYING] = {0x60A5FA, 0x2563EB, 0x1D4ED8, 120},
-    [XZ_EMO_EMBARRASSED] = {0xF9A8D4, 0xF43F5E, 0xE11D48, 225},
-    [XZ_EMO_SURPRISED] = {0x38BDF8, 0x0EA5E9, 0x0284C7, 140},
-    [XZ_EMO_THINKING] = {0xC084FC, 0x6366F1, 0x4F46E5, 100},
-    [XZ_EMO_CONFUSED] = {0xA78BFA, 0x6366F1, 0x4F46E5, 110},
-    [XZ_EMO_COOL] = {0x2DD4BF, 0x0284C7, 0x0369A1, 90},
-    [XZ_EMO_RELAXED] = {0x67E8F9, 0x0EA5E9, 0x0284C7, 150},
-    [XZ_EMO_DELICIOUS] = {0xFBBF24, 0xFB7185, 0xE11D48, 185},
-    [XZ_EMO_SLEEPY] = {0x67E8F9, 0x3B82F6, 0x2563EB, 115},
+    [XZ_EMO_NEUTRAL]     = {0x38BDF8, 0x2563EB, 0x1D4ED8, 0x2563EB, 130},
+    [XZ_EMO_HAPPY]       = {0xFBBF24, 0xF97316, 0xC2410C, 0xEA580C, 175},
+    [XZ_EMO_LAUGHING]    = {0xFCD34D, 0xF97316, 0xC2410C, 0xBE123C, 190},
+    [XZ_EMO_LOVING]      = {0xFB7185, 0xEC4899, 0xBE185D, 0xDB2777, 215},
+    [XZ_EMO_KISSY]       = {0xF472B6, 0xE11D48, 0x9F1239, 0xDB2777, 205},
+    [XZ_EMO_WINKING]     = {0x38BDF8, 0x6366F1, 0x3730A3, 0x4F46E5, 165},
+    [XZ_EMO_ANGRY]       = {0xFB7185, 0xE11D48, 0x881337, 0xBE123C, 195},
+    [XZ_EMO_SAD]         = {0x93C5FD, 0x4F46E5, 0x312E81, 0x4338CA, 95},
+    [XZ_EMO_CRYING]      = {0x60A5FA, 0x2563EB, 0x1E3A8A, 0x1D4ED8, 120},
+    [XZ_EMO_EMBARRASSED] = {0xF9A8D4, 0xF43F5E, 0x9F1239, 0xE11D48, 225},
+    [XZ_EMO_SURPRISED]   = {0x38BDF8, 0x0EA5E9, 0x0369A1, 0x0284C7, 140},
+    [XZ_EMO_THINKING]    = {0xC084FC, 0x6366F1, 0x3730A3, 0x4F46E5, 100},
+    [XZ_EMO_CONFUSED]    = {0xA78BFA, 0x6366F1, 0x3730A3, 0x4F46E5, 110},
+    [XZ_EMO_COOL]        = {0x2DD4BF, 0x0284C7, 0x0F172A, 0x0369A1, 90},
+    [XZ_EMO_RELAXED]     = {0x67E8F9, 0x0EA5E9, 0x0369A1, 0x0284C7, 155},
+    [XZ_EMO_DELICIOUS]   = {0xFBBF24, 0xFB7185, 0xBE123C, 0xE11D48, 190},
+    [XZ_EMO_SLEEPY]      = {0x67E8F9, 0x3B82F6, 0x1E40AF, 0x2563EB, 115},
 };
 
+static const lv_font_t *s_jelly_font = NULL;
 static volatile uint8_t s_audio_level = 0;
+
+void xz_jelly_ui_set_font(const lv_font_t *font)
+{
+    s_jelly_font = font;
+}
 
 void xz_jelly_ui_set_audio_level(uint8_t level)
 {
@@ -111,14 +118,18 @@ xz_weather_cat_t xz_weather_cat_from_code(const char *code)
 }
 
 /* ============== 通用轻量绘图工具 ============== */
-static inline int32_t smin(int32_t a, int32_t b)
-{
-    return (a < b) ? a : b;
-}
-
 static inline int32_t smax(int32_t a, int32_t b)
 {
     return (a > b) ? a : b;
+}
+
+static inline int32_t sclamp(int32_t v, int32_t lo, int32_t hi)
+{
+    if (v < lo)
+        return lo;
+    if (v > hi)
+        return hi;
+    return v;
 }
 
 static void obj_clean_base(lv_obj_t *obj)
@@ -206,17 +217,16 @@ static lv_obj_t *build_lightning_bolt(lv_obj_t *parent, int32_t size,
     int32_t h1 = smax(3, size * 48 / 100);
     int32_t bar_h = smax(2, size * 20 / 100);
 
-    /* 上半斜段 */
     lv_obj_t *top = make_rect(box, w1, h1, smax(1, w1 / 2), color, LV_OPA_COVER);
     lv_obj_set_pos(top, size * 30 / 100, size * 6 / 100);
-    /* 中间横折 */
+
     lv_obj_t *mid =
         make_rect(box, size * 62 / 100, bar_h, smax(1, bar_h / 2), color, LV_OPA_COVER);
     lv_obj_set_pos(mid, size * 18 / 100, size * 42 / 100);
-    /* 下半斜段 */
+
     lv_obj_t *bot = make_rect(box, w1, h1, smax(1, w1 / 2), color, LV_OPA_COVER);
     lv_obj_set_pos(bot, size * 40 / 100, size * 46 / 100);
-    /* 高光内芯 */
+
     lv_obj_t *tip =
         make_rect(box, smax(2, size * 22 / 100), smax(2, size * 26 / 100), 1,
                   0xFEF08A, LV_OPA_COVER);
@@ -234,11 +244,13 @@ struct xz_jelly_face
     lv_obj_t *ear_in_l;
     lv_obj_t *ear_in_r;
     lv_obj_t *cheeks[2];
+    lv_obj_t *nose;
 
-    lv_obj_t *eye_box[2];      /* 正常渐变果冻眼 */
-    lv_obj_t *eye_glint[2];    /* 顶部月牙反光条 */
-    lv_obj_t *eye_dot[2];      /* 底部小反光点 */
-    lv_obj_t *eye_arc[2];      /* 弯笑眼 / 哭眼 / 眨眼弧线 */
+    lv_obj_t *eye_box[2];      /* 渐变果冻眼底 */
+    lv_obj_t *eye_pupil[2];    /* 深色层次瞳仁 */
+    lv_obj_t *eye_glint[2];    /* 大圆高光点 */
+    lv_obj_t *eye_dot[2];      /* 副小反光点 */
+    lv_obj_t *eye_arc[2];      /* 弯笑眼 / 哭眼 / 放松闭眼弧 */
     lv_obj_t *brow_arc[2];     /* 生气 / 委屈 / 思考 / 惊讶眉弧 */
     lv_obj_t *shades_l;        /* 酷炫墨镜左 */
     lv_obj_t *shades_r;        /* 酷炫墨镜右 */
@@ -246,10 +258,11 @@ struct xz_jelly_face
     lv_obj_t *shades_glint_l;
     lv_obj_t *shades_glint_r;
 
-    lv_obj_t *mouth_arc;       /* 笑 / 撇嘴 / 放松嘴 */
-    lv_obj_t *mouth_open;      /* 大笑 / 惊讶 / 亲亲嘴 */
-    lv_obj_t *mouth_tongue;    /* 美味吐舌 / 大笑内舌 */
-    lv_obj_t *mouth_dots[5];   /* 讲话 / 聆听 5 颗果冻气泡 */
+    lv_obj_t *mouth_cat_l;     /* 猫咪 :3 / ω 左弧 */
+    lv_obj_t *mouth_cat_r;     /* 猫咪 :3 / ω 右弧 */
+    lv_obj_t *mouth_arc;       /* 撇嘴 / 酷炫歪嘴笑 */
+    lv_obj_t *mouth_open;      /* 讲话张合嘴 / 大笑 / 惊讶 / 亲亲 */
+    lv_obj_t *mouth_tongue;    /* 小舌头（讲话 / 大笑 / 美味） */
 
     lv_obj_t *tear[2];         /* 委屈 / 哭泣泪滴 */
     lv_obj_t *sweat;           /* 尴尬汗滴 */
@@ -266,73 +279,103 @@ struct xz_jelly_face
     int32_t pill_w;
     int32_t pill_h;
     int32_t base_pill_y;
+    int32_t base_ear_y;
     int32_t eye_w;
     int32_t eye_h;
     int32_t eye_x[2];
     int32_t eye_y;
+    int32_t eye_target_h[2];
+    int32_t eye_base_y[2];
+    int32_t mouth_smooth;
     uint32_t tick;
 };
+
+static void face_set_eye_pupil_layout(xz_jelly_face_t *f, int i,
+                                      int32_t ew, int32_t eh,
+                                      int32_t pupil_scale_pct,
+                                      int32_t off_x, int32_t off_y)
+{
+    int32_t pw = smax(8, ew * pupil_scale_pct / 100);
+    int32_t ph = smax(10, eh * pupil_scale_pct / 100);
+    lv_obj_set_size(f->eye_pupil[i], pw, ph);
+    lv_obj_set_style_radius(f->eye_pupil[i], pw / 2, 0);
+    lv_obj_align(f->eye_pupil[i], LV_ALIGN_CENTER, off_x, off_y);
+}
+
+static void face_show_cat_mouth(xz_jelly_face_t *f, int32_t cx, int32_t mouth_y)
+{
+    lv_obj_set_pos(f->mouth_cat_l, cx - 14, mouth_y - 4);
+    lv_obj_set_pos(f->mouth_cat_r, cx - 2, mouth_y - 4);
+    obj_set_hidden(f->mouth_cat_l, false);
+    obj_set_hidden(f->mouth_cat_r, false);
+}
 
 static void face_apply_visuals(xz_jelly_face_t *f)
 {
     if (!f)
         return;
 
-    const xz_emo_palette_t *pal = &k_emo_palettes[f->emotion];
+    xz_emotion_t eff_emo = f->emotion;
+    if (f->voice_mode == XZ_VOICE_SLEEPING)
+        eff_emo = XZ_EMO_SLEEPY;
+
+    const xz_emo_palette_t *pal = &k_emo_palettes[eff_emo];
     int32_t pw = f->pill_w;
     int32_t ph = f->pill_h;
     int32_t cx = pw / 2;
     int32_t ew = f->eye_w;
     int32_t eh = f->eye_h;
 
-    /* 腮红透明度与耳廓微光 */
+    /* 配色同步 */
     for (int i = 0; i < 2; i++)
     {
         lv_obj_set_style_bg_opa(f->cheeks[i], pal->blush_opa, 0);
         set_jelly_gradient(f->eye_box[i], pal->eye_top, pal->eye_bot);
+        lv_obj_set_style_bg_color(f->eye_pupil[i], lv_color_hex(pal->pupil), 0);
         lv_obj_set_style_arc_color(f->eye_arc[i], lv_color_hex(pal->eye_bot), LV_PART_MAIN);
         lv_obj_set_style_arc_color(f->brow_arc[i], lv_color_hex(pal->accent), LV_PART_MAIN);
-        set_jelly_gradient(f->mouth_dots[i], pal->eye_top, pal->eye_bot);
     }
-    for (int i = 2; i < 5; i++)
-    {
-        set_jelly_gradient(f->mouth_dots[i], pal->eye_top, pal->eye_bot);
-    }
+    lv_obj_set_style_arc_color(f->mouth_cat_l, lv_color_hex(pal->accent), LV_PART_MAIN);
+    lv_obj_set_style_arc_color(f->mouth_cat_r, lv_color_hex(pal->accent), LV_PART_MAIN);
     lv_obj_set_style_arc_color(f->mouth_arc, lv_color_hex(pal->accent), LV_PART_MAIN);
     lv_obj_set_style_bg_color(f->mouth_open, lv_color_hex(pal->accent), 0);
+    lv_obj_set_style_bg_color(f->nose, lv_color_hex(0xFB7185), 0);
 
-    /* 默认隐藏所有覆盖件 */
+    /* 默认重置所有部件 */
     for (int i = 0; i < 2; i++)
     {
         obj_set_hidden(f->eye_box[i], false);
+        obj_set_hidden(f->eye_pupil[i], false);
+        obj_set_hidden(f->eye_glint[i], false);
+        obj_set_hidden(f->eye_dot[i], false);
         obj_set_hidden(f->eye_arc[i], true);
         obj_set_hidden(f->brow_arc[i], true);
         obj_set_hidden(f->tear[i], true);
         obj_set_hidden(f->spark[i], true);
+
+        f->eye_target_h[i] = eh;
+        f->eye_base_y[i] = f->eye_y;
         lv_obj_set_size(f->eye_box[i], ew, eh);
         lv_obj_set_style_radius(f->eye_box[i], ew / 2, 0);
         lv_obj_set_pos(f->eye_box[i], f->eye_x[i], f->eye_y);
-        obj_set_hidden(f->eye_glint[i], false);
-        obj_set_hidden(f->eye_dot[i], false);
+        face_set_eye_pupil_layout(f, i, ew, eh, 60, 0, 3);
     }
     obj_set_hidden(f->shades_l, true);
     obj_set_hidden(f->shades_r, true);
     obj_set_hidden(f->shades_bridge, true);
     obj_set_hidden(f->shades_glint_l, true);
     obj_set_hidden(f->shades_glint_r, true);
+    obj_set_hidden(f->mouth_cat_l, true);
+    obj_set_hidden(f->mouth_cat_r, true);
     obj_set_hidden(f->mouth_arc, true);
     obj_set_hidden(f->mouth_open, true);
     obj_set_hidden(f->mouth_tongue, true);
     obj_set_hidden(f->sweat, true);
     obj_set_hidden(f->badge_label, true);
-    for (int i = 0; i < 5; i++)
-        obj_set_hidden(f->mouth_dots[i], true);
+    if (s_jelly_font)
+        lv_obj_set_style_text_font(f->badge_label, s_jelly_font, 0);
 
-    xz_emotion_t eff_emo = f->emotion;
-    if (f->voice_mode == XZ_VOICE_SLEEPING)
-        eff_emo = XZ_EMO_SLEEPY;
-
-    /* ---- 眼睛形态配置 ---- */
+    /* ---- 眼睛与表情装饰 ---- */
     switch (eff_emo)
     {
     case XZ_EMO_HAPPY:
@@ -343,7 +386,7 @@ static void face_apply_visuals(xz_jelly_face_t *f)
             obj_set_hidden(f->eye_box[i], true);
             obj_set_hidden(f->eye_arc[i], false);
             lv_arc_set_bg_angles(f->eye_arc[i], 200, 340);
-            lv_obj_set_pos(f->eye_arc[i], f->eye_x[i] - 3, f->eye_y + 2);
+            lv_obj_set_pos(f->eye_arc[i], f->eye_x[i] - 3, f->eye_y + 14);
         }
         if (eff_emo == XZ_EMO_HAPPY || eff_emo == XZ_EMO_LAUGHING)
         {
@@ -357,9 +400,14 @@ static void face_apply_visuals(xz_jelly_face_t *f)
     case XZ_EMO_LOVING:
         for (int i = 0; i < 2; i++)
         {
-            lv_obj_set_size(f->eye_box[i], ew + 4, eh - 2);
-            lv_obj_set_style_radius(f->eye_box[i], (eh - 2) / 2, 0);
-            lv_obj_set_pos(f->eye_box[i], f->eye_x[i] - 2, f->eye_y + 1);
+            int32_t lw = ew + 4;
+            int32_t lh = eh - 2;
+            f->eye_target_h[i] = lh;
+            f->eye_base_y[i] = f->eye_y + 1;
+            lv_obj_set_size(f->eye_box[i], lw, lh);
+            lv_obj_set_style_radius(f->eye_box[i], lw / 2, 0);
+            lv_obj_set_pos(f->eye_box[i], f->eye_x[i] - 2, f->eye_base_y[i]);
+            face_set_eye_pupil_layout(f, i, lw, lh, 62, 0, 2);
             obj_set_hidden(f->spark[i], false);
             lv_obj_set_style_bg_color(f->spark[i], lv_color_hex(0xFB7185), 0);
         }
@@ -369,7 +417,7 @@ static void face_apply_visuals(xz_jelly_face_t *f)
         obj_set_hidden(f->eye_box[1], true);
         obj_set_hidden(f->eye_arc[1], false);
         lv_arc_set_bg_angles(f->eye_arc[1], 200, 340);
-        lv_obj_set_pos(f->eye_arc[1], f->eye_x[1] - 3, f->eye_y + 2);
+        lv_obj_set_pos(f->eye_arc[1], f->eye_x[1] - 3, f->eye_y + 14);
         obj_set_hidden(f->spark[1], false);
         lv_obj_set_style_bg_color(f->spark[1], lv_color_hex(0xFB7185), 0);
         break;
@@ -378,7 +426,7 @@ static void face_apply_visuals(xz_jelly_face_t *f)
         obj_set_hidden(f->eye_box[1], true);
         obj_set_hidden(f->eye_arc[1], false);
         lv_arc_set_bg_angles(f->eye_arc[1], 200, 340);
-        lv_obj_set_pos(f->eye_arc[1], f->eye_x[1] - 3, f->eye_y + 2);
+        lv_obj_set_pos(f->eye_arc[1], f->eye_x[1] - 3, f->eye_y + 14);
         obj_set_hidden(f->spark[1], false);
         lv_obj_set_style_bg_color(f->spark[1], lv_color_hex(0xFCD34D), 0);
         break;
@@ -386,11 +434,15 @@ static void face_apply_visuals(xz_jelly_face_t *f)
     case XZ_EMO_ANGRY:
         for (int i = 0; i < 2; i++)
         {
-            lv_obj_set_size(f->eye_box[i], ew, eh - 8);
+            int32_t ah = eh - 10;
+            f->eye_target_h[i] = ah;
+            f->eye_base_y[i] = f->eye_y + 8;
+            lv_obj_set_size(f->eye_box[i], ew, ah);
             lv_obj_set_style_radius(f->eye_box[i], ew / 2, 0);
-            lv_obj_set_pos(f->eye_box[i], f->eye_x[i], f->eye_y + 7);
+            lv_obj_set_pos(f->eye_box[i], f->eye_x[i], f->eye_base_y[i]);
+            face_set_eye_pupil_layout(f, i, ew, ah, 58, 0, 2);
             obj_set_hidden(f->brow_arc[i], false);
-            lv_obj_set_pos(f->brow_arc[i], f->eye_x[i] - 3, f->eye_y - 12);
+            lv_obj_set_pos(f->brow_arc[i], f->eye_x[i] - 3, f->eye_y - 11);
         }
         lv_arc_set_bg_angles(f->brow_arc[0], 280, 345);
         lv_arc_set_bg_angles(f->brow_arc[1], 195, 260);
@@ -399,9 +451,11 @@ static void face_apply_visuals(xz_jelly_face_t *f)
     case XZ_EMO_SAD:
         for (int i = 0; i < 2; i++)
         {
-            lv_obj_set_pos(f->eye_box[i], f->eye_x[i], f->eye_y + 3);
+            f->eye_base_y[i] = f->eye_y + 4;
+            lv_obj_set_pos(f->eye_box[i], f->eye_x[i], f->eye_base_y[i]);
+            face_set_eye_pupil_layout(f, i, ew, eh, 62, 0, 4);
             obj_set_hidden(f->brow_arc[i], false);
-            lv_obj_set_pos(f->brow_arc[i], f->eye_x[i] - 3, f->eye_y - 13);
+            lv_obj_set_pos(f->brow_arc[i], f->eye_x[i] - 3, f->eye_y - 12);
             obj_set_hidden(f->tear[i], i == 0);
         }
         lv_arc_set_bg_angles(f->brow_arc[0], 200, 260);
@@ -422,9 +476,14 @@ static void face_apply_visuals(xz_jelly_face_t *f)
     case XZ_EMO_EMBARRASSED:
         for (int i = 0; i < 2; i++)
         {
-            lv_obj_set_size(f->eye_box[i], ew - 2, eh - 6);
-            lv_obj_set_style_radius(f->eye_box[i], (ew - 2) / 2, 0);
-            lv_obj_set_pos(f->eye_box[i], f->eye_x[i] + 3, f->eye_y + 4);
+            int32_t nw = ew - 2;
+            int32_t nh = eh - 8;
+            f->eye_target_h[i] = nh;
+            f->eye_base_y[i] = f->eye_y + 6;
+            lv_obj_set_size(f->eye_box[i], nw, nh);
+            lv_obj_set_style_radius(f->eye_box[i], nw / 2, 0);
+            lv_obj_set_pos(f->eye_box[i], f->eye_x[i] + 4, f->eye_base_y[i]);
+            face_set_eye_pupil_layout(f, i, nw, nh, 58, 3, 2);
         }
         obj_set_hidden(f->sweat, false);
         break;
@@ -432,9 +491,14 @@ static void face_apply_visuals(xz_jelly_face_t *f)
     case XZ_EMO_SURPRISED:
         for (int i = 0; i < 2; i++)
         {
-            lv_obj_set_size(f->eye_box[i], ew + 4, eh + 4);
-            lv_obj_set_style_radius(f->eye_box[i], (ew + 4) / 2, 0);
-            lv_obj_set_pos(f->eye_box[i], f->eye_x[i] - 2, f->eye_y - 3);
+            int32_t sw = ew + 4;
+            int32_t sh = eh + 4;
+            f->eye_target_h[i] = sh;
+            f->eye_base_y[i] = f->eye_y - 3;
+            lv_obj_set_size(f->eye_box[i], sw, sh);
+            lv_obj_set_style_radius(f->eye_box[i], sw / 2, 0);
+            lv_obj_set_pos(f->eye_box[i], f->eye_x[i] - 2, f->eye_base_y[i]);
+            face_set_eye_pupil_layout(f, i, sw, sh, 44, 0, 1);
             obj_set_hidden(f->brow_arc[i], false);
             lv_arc_set_bg_angles(f->brow_arc[i], 210, 330);
             lv_obj_set_pos(f->brow_arc[i], f->eye_x[i] - 3, f->eye_y - 16);
@@ -442,18 +506,51 @@ static void face_apply_visuals(xz_jelly_face_t *f)
         break;
 
     case XZ_EMO_THINKING:
-    case XZ_EMO_CONFUSED:
         for (int i = 0; i < 2; i++)
         {
-            lv_obj_set_pos(f->eye_box[i], f->eye_x[i] + 6, f->eye_y - 3);
+            f->eye_base_y[i] = f->eye_y - 3;
+            lv_obj_set_pos(f->eye_box[i], f->eye_x[i] + 5, f->eye_base_y[i]);
+            face_set_eye_pupil_layout(f, i, ew, eh, 56, 3, -3);
         }
         obj_set_hidden(f->brow_arc[1], false);
         lv_arc_set_bg_angles(f->brow_arc[1], 210, 325);
-        lv_obj_set_pos(f->brow_arc[1], f->eye_x[1] + 2, f->eye_y - 15);
+        lv_obj_set_pos(f->brow_arc[1], f->eye_x[1] + 2, f->eye_y - 16);
         lv_label_set_text(f->badge_label, "?");
         lv_obj_set_style_text_color(f->badge_label, lv_color_hex(pal->accent), 0);
         obj_set_hidden(f->badge_label, false);
         break;
+
+    case XZ_EMO_CONFUSED:
+    {
+        /* 可爱不对称 O_o 大眼 + 小眼 */
+        int32_t lw = ew + 2, lh = eh + 2;
+        int32_t rw = ew - 2, rh = eh - 10;
+        f->eye_target_h[0] = lh;
+        f->eye_base_y[0] = f->eye_y - 1;
+        lv_obj_set_size(f->eye_box[0], lw, lh);
+        lv_obj_set_style_radius(f->eye_box[0], lw / 2, 0);
+        lv_obj_set_pos(f->eye_box[0], f->eye_x[0] - 1, f->eye_base_y[0]);
+        face_set_eye_pupil_layout(f, 0, lw, lh, 54, 1, 1);
+
+        f->eye_target_h[1] = rh;
+        f->eye_base_y[1] = f->eye_y + 5;
+        lv_obj_set_size(f->eye_box[1], rw, rh);
+        lv_obj_set_style_radius(f->eye_box[1], rw / 2, 0);
+        lv_obj_set_pos(f->eye_box[1], f->eye_x[1] + 1, f->eye_base_y[1]);
+        face_set_eye_pupil_layout(f, 1, rw, rh, 58, -1, 2);
+
+        obj_set_hidden(f->brow_arc[0], false);
+        lv_arc_set_bg_angles(f->brow_arc[0], 210, 325);
+        lv_obj_set_pos(f->brow_arc[0], f->eye_x[0] - 3, f->eye_y - 15);
+        obj_set_hidden(f->brow_arc[1], false);
+        lv_arc_set_bg_angles(f->brow_arc[1], 210, 290);
+        lv_obj_set_pos(f->brow_arc[1], f->eye_x[1] - 1, f->eye_y - 8);
+
+        lv_label_set_text(f->badge_label, "?");
+        lv_obj_set_style_text_color(f->badge_label, lv_color_hex(pal->accent), 0);
+        obj_set_hidden(f->badge_label, false);
+        break;
+    }
 
     case XZ_EMO_COOL:
         for (int i = 0; i < 2; i++)
@@ -468,22 +565,20 @@ static void face_apply_visuals(xz_jelly_face_t *f)
     case XZ_EMO_RELAXED:
         for (int i = 0; i < 2; i++)
         {
-            lv_obj_set_size(f->eye_box[i], ew + 4, 9);
-            lv_obj_set_style_radius(f->eye_box[i], 5, 0);
-            lv_obj_set_pos(f->eye_box[i], f->eye_x[i] - 2, f->eye_y + eh / 2 - 3);
-            obj_set_hidden(f->eye_glint[i], true);
-            obj_set_hidden(f->eye_dot[i], true);
+            obj_set_hidden(f->eye_box[i], true);
+            obj_set_hidden(f->eye_arc[i], false);
+            lv_arc_set_bg_angles(f->eye_arc[i], 25, 155);
+            lv_obj_set_pos(f->eye_arc[i], f->eye_x[i] - 3, f->eye_y - 2);
         }
         break;
 
     case XZ_EMO_SLEEPY:
         for (int i = 0; i < 2; i++)
         {
-            lv_obj_set_size(f->eye_box[i], ew + 4, 8);
-            lv_obj_set_style_radius(f->eye_box[i], 4, 0);
-            lv_obj_set_pos(f->eye_box[i], f->eye_x[i] - 2, f->eye_y + eh / 2 - 2);
-            obj_set_hidden(f->eye_glint[i], true);
-            obj_set_hidden(f->eye_dot[i], true);
+            obj_set_hidden(f->eye_box[i], true);
+            obj_set_hidden(f->eye_arc[i], false);
+            lv_arc_set_bg_angles(f->eye_arc[i], 25, 155);
+            lv_obj_set_pos(f->eye_arc[i], f->eye_x[i] - 3, f->eye_y - 2);
         }
         lv_label_set_text(f->badge_label, "Z");
         lv_obj_set_style_text_color(f->badge_label, lv_color_hex(pal->eye_bot), 0);
@@ -495,72 +590,129 @@ static void face_apply_visuals(xz_jelly_face_t *f)
         break;
     }
 
-    /* ---- 嘴巴与语音气泡配置 ---- */
-    if (f->voice_mode == XZ_VOICE_SPEAKING || f->voice_mode == XZ_VOICE_LISTENING)
+    /* 聆听时睁眼略微放大显得专注 */
+    if (f->voice_mode == XZ_VOICE_LISTENING)
     {
-        for (int i = 0; i < 5; i++)
-            obj_set_hidden(f->mouth_dots[i], false);
+        for (int i = 0; i < 2; i++)
+        {
+            if (lv_obj_has_flag(f->eye_box[i], LV_OBJ_FLAG_HIDDEN))
+                continue;
+            int32_t lw = ew + 2;
+            int32_t lh = f->eye_target_h[i] + 2;
+            f->eye_target_h[i] = lh;
+            f->eye_base_y[i] -= 1;
+            lv_obj_set_size(f->eye_box[i], lw, lh);
+            lv_obj_set_style_radius(f->eye_box[i], lw / 2, 0);
+            lv_obj_set_pos(f->eye_box[i], f->eye_x[i] - 1, f->eye_base_y[i]);
+        }
+    }
+
+    /* ---- 嘴巴与讲话口型配置（无圆点） ---- */
+    int32_t mouth_y = ph * 65 / 100;
+
+    if (f->voice_mode == XZ_VOICE_SPEAKING)
+    {
+        lv_obj_set_style_bg_color(f->mouth_open, lv_color_hex(0xBE123C), 0);
+        lv_obj_set_size(f->mouth_open, 20, 12);
+        lv_obj_set_style_radius(f->mouth_open, 6, 0);
+        lv_obj_set_pos(f->mouth_open, cx - 10, mouth_y + 2);
+        obj_set_hidden(f->mouth_open, false);
+
+        lv_obj_set_size(f->mouth_tongue, 12, 5);
+        lv_obj_set_pos(f->mouth_tongue, cx - 6, mouth_y + 8);
+        obj_set_hidden(f->mouth_tongue, false);
         return;
     }
 
-    int32_t mouth_y = ph * 62 / 100;
+    if (f->voice_mode == XZ_VOICE_LISTENING)
+    {
+        face_show_cat_mouth(f, cx, mouth_y);
+        return;
+    }
+
     switch (eff_emo)
     {
     case XZ_EMO_LAUGHING:
+        lv_obj_set_style_bg_color(f->mouth_open, lv_color_hex(0xBE123C), 0);
         lv_obj_set_size(f->mouth_open, 24, 16);
         lv_obj_set_style_radius(f->mouth_open, 8, 0);
-        lv_obj_set_pos(f->mouth_open, cx - 12, mouth_y + 2);
+        lv_obj_set_pos(f->mouth_open, cx - 12, mouth_y + 1);
         obj_set_hidden(f->mouth_open, false);
         lv_obj_set_size(f->mouth_tongue, 14, 7);
-        lv_obj_set_pos(f->mouth_tongue, cx - 7, mouth_y + 10);
+        lv_obj_set_pos(f->mouth_tongue, cx - 7, mouth_y + 9);
         obj_set_hidden(f->mouth_tongue, false);
         break;
 
     case XZ_EMO_DELICIOUS:
-        lv_arc_set_bg_angles(f->mouth_arc, 25, 155);
-        lv_obj_set_pos(f->mouth_arc, cx - 13, mouth_y - 6);
-        obj_set_hidden(f->mouth_arc, false);
+        face_show_cat_mouth(f, cx, mouth_y);
         lv_obj_set_size(f->mouth_tongue, 10, 9);
-        lv_obj_set_pos(f->mouth_tongue, cx + 2, mouth_y + 10);
+        lv_obj_set_style_radius(f->mouth_tongue, 5, 0);
+        lv_obj_set_pos(f->mouth_tongue, cx + 2, mouth_y + 8);
         obj_set_hidden(f->mouth_tongue, false);
         break;
 
     case XZ_EMO_ANGRY:
     case XZ_EMO_SAD:
-    case XZ_EMO_CRYING:
         lv_arc_set_bg_angles(f->mouth_arc, 205, 335);
-        lv_obj_set_pos(f->mouth_arc, cx - 13, mouth_y + 5);
+        lv_obj_set_pos(f->mouth_arc, cx - 12, mouth_y + 4);
         obj_set_hidden(f->mouth_arc, false);
         break;
 
+    case XZ_EMO_CRYING:
+        lv_obj_set_style_bg_color(f->mouth_open, lv_color_hex(pal->accent), 0);
+        lv_obj_set_size(f->mouth_open, 14, 10);
+        lv_obj_set_style_radius(f->mouth_open, 5, 0);
+        lv_obj_set_pos(f->mouth_open, cx - 7, mouth_y + 4);
+        obj_set_hidden(f->mouth_open, false);
+        break;
+
     case XZ_EMO_SURPRISED:
+        lv_obj_set_style_bg_color(f->mouth_open, lv_color_hex(pal->accent), 0);
+        lv_obj_set_size(f->mouth_open, 13, 13);
+        lv_obj_set_style_radius(f->mouth_open, 7, 0);
+        lv_obj_set_pos(f->mouth_open, cx - 6, mouth_y + 3);
+        obj_set_hidden(f->mouth_open, false);
+        break;
+
     case XZ_EMO_SLEEPY:
-        lv_obj_set_size(f->mouth_open, 12, 12);
-        lv_obj_set_style_radius(f->mouth_open, 6, 0);
-        lv_obj_set_pos(f->mouth_open, cx - 6, mouth_y + 4);
+        lv_obj_set_style_bg_color(f->mouth_open, lv_color_hex(pal->accent), 0);
+        lv_obj_set_size(f->mouth_open, 10, 10);
+        lv_obj_set_style_radius(f->mouth_open, 5, 0);
+        lv_obj_set_pos(f->mouth_open, cx - 5, mouth_y + 4);
         obj_set_hidden(f->mouth_open, false);
         break;
 
     case XZ_EMO_KISSY:
+        lv_obj_set_style_bg_color(f->mouth_open, lv_color_hex(pal->accent), 0);
         lv_obj_set_size(f->mouth_open, 9, 9);
         lv_obj_set_style_radius(f->mouth_open, 5, 0);
-        lv_obj_set_pos(f->mouth_open, cx - 2, mouth_y + 5);
+        lv_obj_set_pos(f->mouth_open, cx - 2, mouth_y + 4);
         obj_set_hidden(f->mouth_open, false);
         break;
 
     case XZ_EMO_THINKING:
     case XZ_EMO_CONFUSED:
     case XZ_EMO_EMBARRASSED:
-        lv_obj_set_size(f->mouth_open, 10, 6);
+        lv_obj_set_style_bg_color(f->mouth_open, lv_color_hex(pal->accent), 0);
+        lv_obj_set_size(f->mouth_open, 10, 5);
         lv_obj_set_style_radius(f->mouth_open, 3, 0);
-        lv_obj_set_pos(f->mouth_open, cx + 2, mouth_y + 6);
+        lv_obj_set_pos(f->mouth_open, cx + 2, mouth_y + 5);
         obj_set_hidden(f->mouth_open, false);
         break;
 
-    default:
-        lv_arc_set_bg_angles(f->mouth_arc, 25, 155);
-        lv_obj_set_pos(f->mouth_arc, cx - 13, mouth_y - 6);
+    case XZ_EMO_COOL:
+        lv_arc_set_bg_angles(f->mouth_arc, 25, 130);
+        lv_obj_set_pos(f->mouth_arc, cx - 8, mouth_y - 9);
         obj_set_hidden(f->mouth_arc, false);
+        break;
+
+    case XZ_EMO_NEUTRAL:
+    case XZ_EMO_HAPPY:
+    case XZ_EMO_LOVING:
+    case XZ_EMO_WINKING:
+    case XZ_EMO_RELAXED:
+    default:
+        face_show_cat_mouth(f, cx, mouth_y);
         break;
     }
 }
@@ -574,81 +726,133 @@ static void face_anim_timer_cb(lv_timer_t *timer)
     f->tick++;
     uint32_t t = f->tick;
 
-    /* 1. 轻柔呼吸上下浮动 (±2px) */
-    int32_t bob = ((t / 12) % 4 == 1) ? -2 : (((t / 12) % 4 == 3) ? 1 : 0);
+    /* 1. 轻柔呼吸上下浮动（大笑时更欢快，聆听时猫耳轻竖） */
+    int32_t bob_period = (f->emotion == XZ_EMO_LAUGHING) ? 6 : 12;
+    int32_t bob_amp = (f->emotion == XZ_EMO_LAUGHING) ? 3 : 2;
+    int32_t bob_step = (t / bob_period) % 4;
+    int32_t bob = (bob_step == 1) ? -bob_amp : ((bob_step == 3) ? 1 : 0);
+    int32_t ear_perk = (f->voice_mode == XZ_VOICE_LISTENING)
+                           ? (((t / 6) % 2 == 0) ? -2 : -1)
+                           : 0;
     lv_obj_set_y(f->pill, f->base_pill_y + bob);
+    lv_obj_set_y(f->ear_l, f->base_ear_y + bob + ear_perk);
+    lv_obj_set_y(f->ear_r, f->base_ear_y + bob + ear_perk);
 
-    /* 2. 自然眨眼（仅针对显示中的果冻眼状态） */
+    /* 2. 自然眨眼（尊重每个情绪各自的双眼高度与偏移） */
     bool can_blink = (f->voice_mode != XZ_VOICE_SLEEPING) &&
                      (f->emotion == XZ_EMO_NEUTRAL || f->emotion == XZ_EMO_LOVING ||
                       f->emotion == XZ_EMO_SAD || f->emotion == XZ_EMO_THINKING ||
                       f->emotion == XZ_EMO_CONFUSED || f->emotion == XZ_EMO_SURPRISED ||
-                      f->emotion == XZ_EMO_EMBARRASSED || f->emotion == XZ_EMO_WINKING);
+                      f->emotion == XZ_EMO_EMBARRASSED || f->emotion == XZ_EMO_WINKING ||
+                      f->emotion == XZ_EMO_KISSY || f->emotion == XZ_EMO_ANGRY);
     if (can_blink)
     {
-        uint32_t phase = t % 60; /* ~3.6 秒眨眼一次 */
-        int32_t target_h = f->eye_h;
-        if (f->emotion == XZ_EMO_SURPRISED)
-            target_h = f->eye_h + 4;
-        else if (f->emotion == XZ_EMO_EMBARRASSED)
-            target_h = f->eye_h - 6;
-
+        uint32_t phase = t % 60;
         bool blinking = (phase == 56 || phase == 57);
-        int32_t cur_h = blinking ? 6 : target_h;
-        int32_t cur_y = f->eye_y + (f->eye_h - cur_h) / 2;
-        int eyes_cnt = (f->emotion == XZ_EMO_WINKING) ? 1 : 2;
-        for (int i = 0; i < eyes_cnt; i++)
+        for (int i = 0; i < 2; i++)
         {
             if (lv_obj_has_flag(f->eye_box[i], LV_OBJ_FLAG_HIDDEN))
                 continue;
+            int32_t th = f->eye_target_h[i];
+            int32_t cur_h = blinking ? 6 : th;
+            int32_t cur_y = f->eye_base_y[i] + (th - cur_h) / 2;
             lv_obj_set_height(f->eye_box[i], cur_h);
             lv_obj_set_y(f->eye_box[i], cur_y);
+            obj_set_hidden(f->eye_pupil[i], blinking);
             obj_set_hidden(f->eye_glint[i], blinking);
             obj_set_hidden(f->eye_dot[i], blinking);
         }
     }
 
-    /* 3. 讲话 / 聆听时 5 颗果冻气泡随实时 PCM 音量律动 */
-    if (f->voice_mode == XZ_VOICE_SPEAKING || f->voice_mode == XZ_VOICE_LISTENING)
+    /* 3. 讲话时平滑实时张合口型（绝不使用多个圆点） */
+    if (f->voice_mode == XZ_VOICE_SPEAKING)
     {
-        static const uint8_t k_weights[5] = {55, 85, 100, 85, 55};
-        int32_t amp = (f->voice_mode == XZ_VOICE_SPEAKING)
-                          ? smax((int32_t)s_audio_level, 28)
-                          : 35;
-        int32_t base_y = f->pill_h * 74 / 100;
-        int32_t cx = f->pill_w / 2;
-        int32_t gap = 12;
+        int32_t lvl = (int32_t)s_audio_level;
+        f->mouth_smooth = (f->mouth_smooth * 2 + lvl) / 3;
 
-        for (int i = 0; i < 5; i++)
+        int32_t cx = f->pill_w / 2;
+        int32_t mouth_base_y = f->pill_h * 65 / 100;
+        int32_t open_w;
+        int32_t open_h;
+
+        if (lvl > 4 || f->mouth_smooth > 5)
         {
-            uint32_t wphase = (t * 2 + i * 3) % 8;
-            int32_t wave = (wphase < 4) ? (int32_t)wphase : (8 - (int32_t)wphase);
-            int32_t d = 6 + (amp * k_weights[i]) / 1050 + wave;
-            if (d > 16)
-                d = 16;
-            if (d < 6)
-                d = 6;
-            lv_obj_set_size(f->mouth_dots[i], d, d);
-            lv_obj_set_style_radius(f->mouth_dots[i], d / 2, 0);
-            lv_obj_set_pos(f->mouth_dots[i], cx + (i - 2) * gap - d / 2, base_y - d / 2);
+            int32_t jitter = (int32_t)((t * 3) % 4) - 1;
+            open_h = sclamp(7 + (f->mouth_smooth * 15) / 100 + jitter, 7, 22);
+            open_w = sclamp(18 + open_h / 3, 20, 25);
+        }
+        else
+        {
+            /* 语句停顿时柔和闭口 */
+            open_h = 6;
+            open_w = 15;
+        }
+
+        int32_t my = mouth_base_y + (22 - open_h) / 4;
+        lv_obj_set_size(f->mouth_open, open_w, open_h);
+        lv_obj_set_style_radius(f->mouth_open, open_h / 2, 0);
+        lv_obj_set_pos(f->mouth_open, cx - open_w / 2, my);
+        obj_set_hidden(f->mouth_open, false);
+
+        if (open_h >= 11)
+        {
+            int32_t tw = smax(8, open_w - 8);
+            int32_t th = smax(4, open_h * 42 / 100);
+            lv_obj_set_size(f->mouth_tongue, tw, th);
+            lv_obj_set_style_radius(f->mouth_tongue, th / 2, 0);
+            lv_obj_set_pos(f->mouth_tongue, cx - tw / 2, my + open_h - th - 1);
+            obj_set_hidden(f->mouth_tongue, false);
+        }
+        else
+        {
+            obj_set_hidden(f->mouth_tongue, true);
         }
     }
 
-    /* 4. 眼泪下落 / Zzz 上浮 / 星星轻闪 */
+    /* 4. 泪滴下落 / 汗滴轻滑 / 星星闪烁 / Z 与 ? 飘浮 / 困倦呼吸嘴 */
     if (f->emotion == XZ_EMO_SAD || f->emotion == XZ_EMO_CRYING)
     {
-        int32_t dy = (int32_t)((t % 12) * 1);
+        int32_t dy = (int32_t)(t % 12);
         for (int i = 0; i < 2; i++)
         {
             if (!lv_obj_has_flag(f->tear[i], LV_OBJ_FLAG_HIDDEN))
                 lv_obj_set_y(f->tear[i], f->eye_y + f->eye_h + 2 + dy);
         }
+        if (f->emotion == XZ_EMO_CRYING && f->voice_mode != XZ_VOICE_SPEAKING)
+        {
+            int32_t cx = f->pill_w / 2;
+            int32_t mouth_y = f->pill_h * 65 / 100;
+            int32_t mw = ((t / 3) % 2 == 0) ? 14 : 12;
+            int32_t mh = ((t / 3) % 2 == 0) ? 10 : 8;
+            lv_obj_set_size(f->mouth_open, mw, mh);
+            lv_obj_set_style_radius(f->mouth_open, mh / 2, 0);
+            lv_obj_set_pos(f->mouth_open, cx - mw / 2, mouth_y + 4);
+        }
     }
-    if (f->emotion == XZ_EMO_SLEEPY || f->voice_mode == XZ_VOICE_SLEEPING ||
-        f->emotion == XZ_EMO_THINKING || f->emotion == XZ_EMO_CONFUSED)
+
+    if (f->emotion == XZ_EMO_EMBARRASSED)
+    {
+        int32_t sdy = (int32_t)((t / 2) % 8);
+        lv_obj_set_y(f->sweat, f->pill_h * 16 / 100 + sdy);
+    }
+
+    if (f->emotion == XZ_EMO_SLEEPY || f->voice_mode == XZ_VOICE_SLEEPING)
     {
         int32_t shift = ((t / 6) % 2 == 0) ? 0 : -4;
-        lv_obj_set_y(f->badge_label, f->pill_h * 12 / 100 + shift);
+        lv_obj_set_y(f->badge_label, f->pill_h * 10 / 100 + shift);
+        if (f->voice_mode != XZ_VOICE_SPEAKING)
+        {
+            int32_t sz = ((t / 10) % 2 == 0) ? 10 : 12;
+            lv_obj_set_size(f->mouth_open, sz, sz);
+            lv_obj_set_style_radius(f->mouth_open, sz / 2, 0);
+            lv_obj_set_pos(f->mouth_open, f->pill_w / 2 - sz / 2,
+                           f->pill_h * 65 / 100 + 4);
+        }
+    }
+    else if (f->emotion == XZ_EMO_THINKING || f->emotion == XZ_EMO_CONFUSED)
+    {
+        int32_t shift = ((t / 6) % 2 == 0) ? 0 : -4;
+        lv_obj_set_y(f->badge_label, f->pill_h * 10 / 100 + shift);
     }
 }
 
@@ -660,45 +864,53 @@ xz_jelly_face_t *xz_jelly_face_create(lv_obj_t *parent, int32_t w, int32_t h)
 
     f->w = w;
     f->h = h;
-    f->pill_w = w - 6;
-    f->pill_h = h - 14;
-    f->base_pill_y = 12;
-    f->eye_w = smax(22, f->pill_w * 19 / 100);
-    f->eye_h = smax(28, f->pill_h * 46 / 100);
+    f->pill_w = w - 8;
+    f->pill_h = h - 18;
+    f->base_pill_y = 14;
+    f->base_ear_y = 2;
+    f->eye_w = smax(28, f->pill_w * 17 / 100);
+    f->eye_h = smax(34, f->pill_h * 42 / 100);
     f->eye_x[0] = f->pill_w * 30 / 100 - f->eye_w / 2;
     f->eye_x[1] = f->pill_w * 70 / 100 - f->eye_w / 2;
-    f->eye_y = f->pill_h * 22 / 100;
+    f->eye_y = f->pill_h * 19 / 100;
     f->emotion = XZ_EMO_NEUTRAL;
     f->voice_mode = XZ_VOICE_IDLE;
 
     f->root = make_rect(parent, w, h, 0, 0x000000, LV_OPA_0);
 
-    /* 可爱猫耳（放在主胶囊后面的两侧顶部） */
-    int32_t ear_sz = smax(20, f->pill_h * 34 / 100);
-    f->ear_l = make_frosted_badge(f->root, ear_sz, ear_sz, 10, 195, 2);
-    lv_obj_set_pos(f->ear_l, f->pill_w * 18 / 100, 2);
-    f->ear_r = make_frosted_badge(f->root, ear_sz, ear_sz, 10, 195, 2);
-    lv_obj_set_pos(f->ear_r, f->pill_w * 82 / 100 - ear_sz + 6, 2);
+    /* 圆顶可爱猫耳（在主脸胶囊后方两侧顶部） */
+    int32_t ear_w = smax(28, f->pill_w * 18 / 100);
+    int32_t ear_h = smax(26, f->pill_h * 34 / 100);
+    f->ear_l = make_frosted_badge(f->root, ear_w, ear_h, ear_w / 2, 205, 2);
+    lv_obj_set_pos(f->ear_l, f->pill_w * 16 / 100, f->base_ear_y);
+    f->ear_r = make_frosted_badge(f->root, ear_w, ear_h, ear_w / 2, 205, 2);
+    lv_obj_set_pos(f->ear_r, f->pill_w * 84 / 100 - ear_w + 8, f->base_ear_y);
 
-    f->ear_in_l = make_rect(f->ear_l, ear_sz / 2, ear_sz / 2, ear_sz / 4, 0xFDA4AF, 150);
+    int32_t in_w = smax(14, ear_w * 54 / 100);
+    int32_t in_h = smax(14, ear_h * 54 / 100);
+    f->ear_in_l = make_rect(f->ear_l, in_w, in_h, in_w / 2, 0xFDA4AF, 165);
     lv_obj_align(f->ear_in_l, LV_ALIGN_TOP_MID, 0, 5);
-    f->ear_in_r = make_rect(f->ear_r, ear_sz / 2, ear_sz / 2, ear_sz / 4, 0xFDA4AF, 150);
+    f->ear_in_r = make_rect(f->ear_r, in_w, in_h, in_w / 2, 0xFDA4AF, 165);
     lv_obj_align(f->ear_in_r, LV_ALIGN_TOP_MID, 0, 5);
 
-    /* 乳白冰透主胶囊 */
+    /* 圆润冰透玻璃果冻主脸 */
     f->pill = make_frosted_badge(f->root, f->pill_w, f->pill_h,
-                                 f->pill_h / 2 - 4, 178, 2);
-    lv_obj_set_pos(f->pill, 3, f->base_pill_y);
+                                 f->pill_h * 45 / 100, 192, 2);
+    lv_obj_set_pos(f->pill, 4, f->base_pill_y);
 
     /* 腮红 */
-    int32_t cw = smax(14, f->pill_w * 11 / 100);
-    int32_t ch = smax(7, f->pill_h * 11 / 100);
+    int32_t cw = smax(16, f->pill_w * 10 / 100);
+    int32_t ch = smax(9, f->pill_h * 10 / 100);
     f->cheeks[0] = make_rect(f->pill, cw, ch, ch / 2, 0xFDA4AF, 130);
-    lv_obj_set_pos(f->cheeks[0], f->pill_w * 12 / 100, f->pill_h * 60 / 100);
+    lv_obj_set_pos(f->cheeks[0], f->pill_w * 11 / 100, f->pill_h * 59 / 100);
     f->cheeks[1] = make_rect(f->pill, cw, ch, ch / 2, 0xFDA4AF, 130);
-    lv_obj_set_pos(f->cheeks[1], f->pill_w * 88 / 100 - cw, f->pill_h * 60 / 100);
+    lv_obj_set_pos(f->cheeks[1], f->pill_w * 89 / 100 - cw, f->pill_h * 59 / 100);
 
-    /* 渐变果冻双眼 + 高光 + 弧线眼 + 眉弧 + 装饰点 */
+    /* 小粉猫鼻 */
+    f->nose = make_rect(f->pill, 9, 6, 3, 0xFB7185, LV_OPA_COVER);
+    lv_obj_set_pos(f->nose, f->pill_w / 2 - 4, f->pill_h * 59 / 100);
+
+    /* 双层卡通果冻大双眼 + 瞳仁 + 高光 + 弧线眼 + 眉弧 + 泪滴 + 星星 */
     for (int i = 0; i < 2; i++)
     {
         f->eye_box[i] = make_rect(f->pill, f->eye_w, f->eye_h,
@@ -707,51 +919,57 @@ xz_jelly_face_t *xz_jelly_face_create(lv_obj_t *parent, int32_t w, int32_t h)
         lv_obj_set_style_border_color(f->eye_box[i], lv_color_hex(0xFFFFFF), 0);
         lv_obj_set_style_border_width(f->eye_box[i], 2, 0);
 
-        /* 顶部月牙高光 */
-        int32_t gw = smax(10, f->eye_w * 48 / 100);
-        f->eye_glint[i] = make_rect(f->eye_box[i], gw, 5, 3, 0xFFFFFF, 225);
-        lv_obj_align(f->eye_glint[i], LV_ALIGN_TOP_MID, -2, 5);
+        /* 深色瞳仁（增加玻璃球立体深度） */
+        f->eye_pupil[i] = make_rect(f->eye_box[i], f->eye_w * 60 / 100,
+                                    f->eye_h * 60 / 100, f->eye_w * 30 / 100,
+                                    0x1D4ED8, LV_OPA_COVER);
+        lv_obj_align(f->eye_pupil[i], LV_ALIGN_CENTER, 0, 3);
 
-        /* 底部反光小点 */
-        f->eye_dot[i] = make_rect(f->eye_box[i], 6, 6, 3, 0xFFFFFF, 185);
-        lv_obj_align(f->eye_dot[i], LV_ALIGN_BOTTOM_RIGHT, -6, -6);
+        /* 主高光大圆点 */
+        f->eye_glint[i] = make_rect(f->eye_box[i], 10, 10, 5, 0xFFFFFF, 245);
+        lv_obj_align(f->eye_glint[i], LV_ALIGN_TOP_LEFT, 5, 6);
 
-        /* 弧线眼（开心/眨眼/哭泣） */
+        /* 次反光小点 */
+        f->eye_dot[i] = make_rect(f->eye_box[i], 5, 5, 3, 0xFFFFFF, 210);
+        lv_obj_align(f->eye_dot[i], LV_ALIGN_BOTTOM_RIGHT, -6, -7);
+
+        /* 弧线眼（开心 ^ ^ / 哭泣 / 放松 / 困倦） */
         f->eye_arc[i] = make_arc(f->pill, f->eye_w + 6, 6, 200, 340, 0x2563EB, LV_OPA_COVER);
-        lv_obj_set_pos(f->eye_arc[i], f->eye_x[i] - 3, f->eye_y + 2);
+        lv_obj_set_pos(f->eye_arc[i], f->eye_x[i] - 3, f->eye_y + 14);
 
-        /* 眉毛弧（生气/委屈/思考/惊讶） */
+        /* 眉弧（生气 / 委屈 / 惊讶 / 思考 / 困惑） */
         f->brow_arc[i] = make_arc(f->pill, f->eye_w + 6, 4, 210, 330, 0x2563EB, LV_OPA_COVER);
         lv_obj_set_pos(f->brow_arc[i], f->eye_x[i] - 3, f->eye_y - 12);
 
-        /* 眼泪 */
-        f->tear[i] = make_rect(f->pill, 7, 10, 4, 0x38BDF8, 225);
+        /* 泪滴 */
+        f->tear[i] = make_rect(f->pill, 7, 11, 4, 0x38BDF8, 235);
         lv_obj_set_style_border_color(f->tear[i], lv_color_hex(0xFFFFFF), 0);
         lv_obj_set_style_border_width(f->tear[i], 1, 0);
         lv_obj_set_pos(f->tear[i], f->eye_x[i] + f->eye_w / 2 - 4, f->eye_y + f->eye_h + 2);
 
-        /* 星星/粉心闪烁点 */
+        /* 闪烁小星/爱心点 */
         f->spark[i] = make_rect(f->pill, 8, 8, 4, 0xFCD34D, LV_OPA_COVER);
-        lv_obj_set_pos(f->spark[i], i == 0 ? f->pill_w * 12 / 100 : f->pill_w * 84 / 100,
-                       f->pill_h * 16 / 100);
+        lv_obj_set_pos(f->spark[i],
+                       (i == 0) ? (f->pill_w * 11 / 100) : (f->pill_w * 85 / 100),
+                       f->pill_h * 14 / 100);
     }
 
-    /* 酷炫墨镜 */
+    /* 酷炫墨镜（深海黑蓝渐变 + 白边高光） */
     int32_t sw = f->eye_w + 18;
-    int32_t sh = smax(22, f->eye_h * 64 / 100);
-    f->shades_l = make_rect(f->pill, sw, sh, 10, 0x0EA5E9, LV_OPA_COVER);
-    set_jelly_gradient(f->shades_l, 0x2DD4BF, 0x0284C7);
+    int32_t sh = smax(24, f->eye_h * 64 / 100);
+    f->shades_l = make_rect(f->pill, sw, sh, 10, 0x0F172A, LV_OPA_COVER);
+    set_jelly_gradient(f->shades_l, 0x0F172A, 0x0284C7);
     lv_obj_set_style_border_color(f->shades_l, lv_color_hex(0xFFFFFF), 0);
     lv_obj_set_style_border_width(f->shades_l, 2, 0);
     lv_obj_set_pos(f->shades_l, f->eye_x[0] - 9, f->eye_y + 4);
 
-    f->shades_r = make_rect(f->pill, sw, sh, 10, 0x0EA5E9, LV_OPA_COVER);
-    set_jelly_gradient(f->shades_r, 0x2DD4BF, 0x0284C7);
+    f->shades_r = make_rect(f->pill, sw, sh, 10, 0x0F172A, LV_OPA_COVER);
+    set_jelly_gradient(f->shades_r, 0x0F172A, 0x0284C7);
     lv_obj_set_style_border_color(f->shades_r, lv_color_hex(0xFFFFFF), 0);
     lv_obj_set_style_border_width(f->shades_r, 2, 0);
     lv_obj_set_pos(f->shades_r, f->eye_x[1] - 9, f->eye_y + 4);
 
-    f->shades_bridge = make_rect(f->pill, 22, 5, 2, 0x0369A1, LV_OPA_COVER);
+    f->shades_bridge = make_rect(f->pill, 22, 5, 2, 0x0F172A, LV_OPA_COVER);
     lv_obj_set_pos(f->shades_bridge, f->pill_w / 2 - 11, f->eye_y + sh / 2 + 1);
 
     f->shades_glint_l = make_rect(f->shades_l, sw / 2, 4, 2, 0xFFFFFF, 210);
@@ -759,28 +977,25 @@ xz_jelly_face_t *xz_jelly_face_create(lv_obj_t *parent, int32_t w, int32_t h)
     f->shades_glint_r = make_rect(f->shades_r, sw / 2, 4, 2, 0xFFFFFF, 210);
     lv_obj_align(f->shades_glint_r, LV_ALIGN_TOP_MID, 0, 4);
 
-    /* 嘴巴 */
-    f->mouth_arc = make_arc(f->pill, 26, 4, 25, 155, 0x2563EB, LV_OPA_COVER);
-    f->mouth_open = make_rect(f->pill, 22, 14, 7, 0xEA580C, LV_OPA_COVER);
-    f->mouth_tongue = make_rect(f->pill, 12, 7, 4, 0xFDA4AF, LV_OPA_COVER);
-
-    for (int i = 0; i < 5; i++)
-    {
-        f->mouth_dots[i] = make_rect(f->pill, 8, 8, 4, 0x38BDF8, LV_OPA_COVER);
-        lv_obj_set_pos(f->mouth_dots[i], f->pill_w / 2 + (i - 2) * 12 - 4,
-                       f->pill_h * 74 / 100 - 4);
-    }
+    /* 嘴巴（双弧 :3 猫嘴 + 撇嘴/歪嘴 + 开口张合嘴 + 小舌头） */
+    f->mouth_cat_l = make_arc(f->pill, 16, 3, 15, 160, 0x2563EB, LV_OPA_COVER);
+    f->mouth_cat_r = make_arc(f->pill, 16, 3, 20, 165, 0x2563EB, LV_OPA_COVER);
+    f->mouth_arc = make_arc(f->pill, 24, 3, 205, 335, 0x2563EB, LV_OPA_COVER);
+    f->mouth_open = make_rect(f->pill, 20, 12, 6, 0xBE123C, LV_OPA_COVER);
+    f->mouth_tongue = make_rect(f->pill, 12, 5, 3, 0xFDA4AF, LV_OPA_COVER);
 
     /* 汗滴与 "?" / "Z" 角标 */
     f->sweat = make_rect(f->pill, 7, 11, 4, 0x7DD3FC, 235);
     lv_obj_set_style_border_color(f->sweat, lv_color_hex(0xFFFFFF), 0);
     lv_obj_set_style_border_width(f->sweat, 1, 0);
-    lv_obj_set_pos(f->sweat, f->pill_w * 82 / 100, f->pill_h * 18 / 100);
+    lv_obj_set_pos(f->sweat, f->pill_w * 83 / 100, f->pill_h * 16 / 100);
 
     f->badge_label = lv_label_create(f->pill);
+    if (s_jelly_font)
+        lv_obj_set_style_text_font(f->badge_label, s_jelly_font, 0);
     lv_label_set_text(f->badge_label, "Z");
     lv_obj_set_style_text_color(f->badge_label, lv_color_hex(0x4F46E5), 0);
-    lv_obj_set_pos(f->badge_label, f->pill_w * 86 / 100, f->pill_h * 12 / 100);
+    lv_obj_set_pos(f->badge_label, f->pill_w * 84 / 100, f->pill_h * 10 / 100);
 
     face_apply_visuals(f);
     f->timer = lv_timer_create(face_anim_timer_cb, 60, f);
@@ -805,6 +1020,8 @@ void xz_jelly_face_set_voice_mode(xz_jelly_face_t *face, xz_voice_mode_t mode)
     if (!face || face->voice_mode == mode)
         return;
     face->voice_mode = mode;
+    if (mode != XZ_VOICE_SPEAKING)
+        face->mouth_smooth = 0;
     face_apply_visuals(face);
 }
 
@@ -858,7 +1075,8 @@ static void mini_apply(xz_jelly_mini_face_t *m)
         obj_set_hidden(m->eye_arc[i], true);
         lv_obj_set_size(m->eye[i], 5, 7);
         lv_obj_set_style_radius(m->eye[i], 3, 0);
-        lv_obj_set_pos(m->eye[i], (i == 0) ? (pw / 2 - 7) : (pw / 2 + 2), ph * 26 / 100);
+        lv_obj_set_pos(m->eye[i], (i == 0) ? (pw / 2 - 7) : (pw / 2 + 2), ph * 24 / 100);
+        lv_obj_set_pos(m->eye_arc[i], (i == 0) ? (pw / 2 - 8) : (pw / 2 + 1), ph * 26 / 100);
         set_jelly_gradient(m->eye[i], pal->eye_top, pal->eye_bot);
         lv_obj_set_style_arc_color(m->eye_arc[i], lv_color_hex(pal->eye_bot), LV_PART_MAIN);
         lv_obj_set_style_bg_opa(m->cheek[i], pal->blush_opa, 0);
@@ -879,9 +1097,10 @@ static void mini_apply(xz_jelly_mini_face_t *m)
             obj_set_hidden(m->eye[i], true);
             obj_set_hidden(m->eye_arc[i], false);
             lv_arc_set_bg_angles(m->eye_arc[i], 200, 340);
+            lv_obj_set_pos(m->eye_arc[i], (i == 0) ? (pw / 2 - 8) : (pw / 2 + 1), ph * 30 / 100);
         }
         lv_arc_set_bg_angles(m->mouth_arc, 25, 155);
-        lv_obj_set_pos(m->mouth_arc, pw / 2 - 4, ph * 56 / 100 - 3);
+        lv_obj_set_pos(m->mouth_arc, pw / 2 - 4, ph * 54 / 100 - 3);
         obj_set_hidden(m->mouth_arc, false);
         break;
 
@@ -890,6 +1109,7 @@ static void mini_apply(xz_jelly_mini_face_t *m)
         obj_set_hidden(m->eye[1], true);
         obj_set_hidden(m->eye_arc[1], false);
         lv_arc_set_bg_angles(m->eye_arc[1], 200, 340);
+        lv_obj_set_pos(m->eye_arc[1], pw / 2 + 1, ph * 30 / 100);
         obj_set_hidden(m->mouth, false);
         lv_obj_set_size(m->mouth, 4, 4);
         lv_obj_set_style_radius(m->mouth, 2, 0);
@@ -903,7 +1123,7 @@ static void mini_apply(xz_jelly_mini_face_t *m)
             lv_obj_set_style_radius(m->eye[i], 3, 0);
         }
         lv_arc_set_bg_angles(m->mouth_arc, 25, 155);
-        lv_obj_set_pos(m->mouth_arc, pw / 2 - 4, ph * 56 / 100 - 3);
+        lv_obj_set_pos(m->mouth_arc, pw / 2 - 4, ph * 54 / 100 - 3);
         obj_set_hidden(m->mouth_arc, false);
         break;
 
@@ -915,7 +1135,7 @@ static void mini_apply(xz_jelly_mini_face_t *m)
             lv_obj_set_y(m->eye[i], ph * 34 / 100);
         }
         lv_arc_set_bg_angles(m->mouth_arc, 200, 340);
-        lv_obj_set_pos(m->mouth_arc, pw / 2 - 4, ph * 68 / 100);
+        lv_obj_set_pos(m->mouth_arc, pw / 2 - 4, ph * 66 / 100);
         obj_set_hidden(m->mouth_arc, false);
         break;
 
@@ -926,9 +1146,10 @@ static void mini_apply(xz_jelly_mini_face_t *m)
             obj_set_hidden(m->eye[i], true);
             obj_set_hidden(m->eye_arc[i], false);
             lv_arc_set_bg_angles(m->eye_arc[i], 20, 160);
+            lv_obj_set_pos(m->eye_arc[i], (i == 0) ? (pw / 2 - 8) : (pw / 2 + 1), ph * 18 / 100);
         }
         lv_arc_set_bg_angles(m->mouth_arc, 205, 335);
-        lv_obj_set_pos(m->mouth_arc, pw / 2 - 4, ph * 68 / 100);
+        lv_obj_set_pos(m->mouth_arc, pw / 2 - 4, ph * 66 / 100);
         obj_set_hidden(m->mouth_arc, false);
         obj_set_hidden(m->badge, false);
         lv_obj_set_style_bg_color(m->badge, lv_color_hex(0x38BDF8), 0);
@@ -937,12 +1158,13 @@ static void mini_apply(xz_jelly_mini_face_t *m)
     case XZ_EMO_COOL:
         for (int i = 0; i < 2; i++)
         {
-            lv_obj_set_size(m->eye[i], 8, 5);
+            lv_obj_set_size(m->eye[i], 7, 5);
             lv_obj_set_style_radius(m->eye[i], 2, 0);
-            lv_obj_set_pos(m->eye[i], (i == 0) ? (pw / 2 - 9) : (pw / 2 + 1), ph * 30 / 100);
+            lv_obj_set_pos(m->eye[i], (i == 0) ? (pw / 2 - 8) : (pw / 2 + 1), ph * 28 / 100);
+            set_jelly_gradient(m->eye[i], 0x0F172A, 0x0284C7);
         }
-        lv_arc_set_bg_angles(m->mouth_arc, 25, 155);
-        lv_obj_set_pos(m->mouth_arc, pw / 2 - 4, ph * 56 / 100 - 3);
+        lv_arc_set_bg_angles(m->mouth_arc, 25, 145);
+        lv_obj_set_pos(m->mouth_arc, pw / 2 - 3, ph * 54 / 100 - 3);
         obj_set_hidden(m->mouth_arc, false);
         break;
 
@@ -950,9 +1172,10 @@ static void mini_apply(xz_jelly_mini_face_t *m)
     case XZ_EMO_RELAXED:
         for (int i = 0; i < 2; i++)
         {
-            lv_obj_set_size(m->eye[i], 6, 2);
-            lv_obj_set_style_radius(m->eye[i], 1, 0);
-            lv_obj_set_y(m->eye[i], ph * 40 / 100);
+            obj_set_hidden(m->eye[i], true);
+            obj_set_hidden(m->eye_arc[i], false);
+            lv_arc_set_bg_angles(m->eye_arc[i], 25, 155);
+            lv_obj_set_pos(m->eye_arc[i], (i == 0) ? (pw / 2 - 8) : (pw / 2 + 1), ph * 18 / 100);
         }
         obj_set_hidden(m->mouth, false);
         lv_obj_set_size(m->mouth, 3, 3);
@@ -968,23 +1191,23 @@ static void mini_apply(xz_jelly_mini_face_t *m)
     case XZ_EMO_SURPRISED:
         for (int i = 0; i < 2; i++)
         {
-            lv_obj_set_size(m->eye[i], 6, 8);
+            lv_obj_set_size(m->eye[i], 6, 7);
             lv_obj_set_style_radius(m->eye[i], 3, 0);
         }
         obj_set_hidden(m->mouth, false);
         lv_obj_set_size(m->mouth, 5, 5);
         lv_obj_set_style_radius(m->mouth, 3, 0);
-        lv_obj_set_pos(m->mouth, pw / 2 - 2, ph * 62 / 100);
+        lv_obj_set_pos(m->mouth, pw / 2 - 2, ph * 60 / 100);
         break;
 
     case XZ_EMO_THINKING:
     case XZ_EMO_CONFUSED:
         for (int i = 0; i < 2; i++)
-            lv_obj_set_pos(m->eye[i], (i == 0) ? (pw / 2 - 6) : (pw / 2 + 3), ph * 24 / 100);
+            lv_obj_set_pos(m->eye[i], (i == 0) ? (pw / 2 - 6) : (pw / 2 + 3), ph * 22 / 100);
         obj_set_hidden(m->mouth, false);
         lv_obj_set_size(m->mouth, 5, 2);
         lv_obj_set_style_radius(m->mouth, 1, 0);
-        lv_obj_set_pos(m->mouth, pw / 2 - 2, ph * 68 / 100);
+        lv_obj_set_pos(m->mouth, pw / 2 - 2, ph * 66 / 100);
         obj_set_hidden(m->badge, false);
         lv_obj_set_style_bg_color(m->badge, lv_color_hex(0x8B5CF6), 0);
         break;
@@ -996,7 +1219,7 @@ static void mini_apply(xz_jelly_mini_face_t *m)
     case XZ_EMO_NEUTRAL:
     default:
         lv_arc_set_bg_angles(m->mouth_arc, 25, 155);
-        lv_obj_set_pos(m->mouth_arc, pw / 2 - 4, ph * 56 / 100 - 3);
+        lv_obj_set_pos(m->mouth_arc, pw / 2 - 4, ph * 54 / 100 - 3);
         obj_set_hidden(m->mouth_arc, false);
         break;
     }
@@ -1014,14 +1237,14 @@ xz_jelly_mini_face_t *xz_jelly_mini_face_create(lv_obj_t *parent, int32_t w, int
     m->emotion = XZ_EMO_SLEEPY;
     m->root = make_rect(parent, w, h, 0, 0x000000, LV_OPA_0);
 
-    /* 小猫耳 */
+    /* 圆顶小猫耳 */
     lv_obj_t *el = make_frosted_badge(m->root, 7, 7, 3, 210, 1);
     lv_obj_set_pos(el, 3, 0);
     lv_obj_t *er = make_frosted_badge(m->root, 7, 7, 3, 210, 1);
     lv_obj_set_pos(er, w - 10, 0);
 
     /* 小胶囊 */
-    m->pill = make_frosted_badge(m->root, w, h - 3, (h - 3) / 2, 185, 1);
+    m->pill = make_frosted_badge(m->root, w, h - 3, (h - 3) / 2, 190, 1);
     lv_obj_set_pos(m->pill, 0, 3);
 
     for (int i = 0; i < 2; i++)
@@ -1059,14 +1282,13 @@ lv_obj_t *xz_jelly_mini_face_get_obj(xz_jelly_mini_face_t *mini)
     return mini ? mini->root : NULL;
 }
 
-/* ============== 纯代码玻璃果冻风蓝牙图标 ============== */
+/* ============== 纯代码高对比度蓝牙符文图标（11 像素块，无易碎小弧线） ============== */
 struct xz_jelly_ble_icon
 {
     lv_obj_t *root;
-    lv_obj_t *stem;
-    lv_obj_t *top_arc;
-    lv_obj_t *bot_arc;
+    lv_obj_t *parts[11];
     lv_obj_t *off_dot;
+    bool show_badge;
 };
 
 xz_jelly_ble_icon_t *xz_jelly_ble_icon_create(lv_obj_t *parent, int32_t size,
@@ -1077,22 +1299,49 @@ xz_jelly_ble_icon_t *xz_jelly_ble_icon_create(lv_obj_t *parent, int32_t size,
     if (!ic)
         return NULL;
 
-    ic->root = show_badge
-                   ? make_frosted_badge(parent, size, size, size / 3, 175, 1)
-                   : make_rect(parent, size, size, 0, 0x000000, LV_OPA_0);
+    ic->show_badge = show_badge;
+    ic->root = make_rect(parent, size, size, show_badge ? (size * 32 / 100) : 0,
+                         0x94A3B8, show_badge ? 215 : LV_OPA_0);
+    if (show_badge)
+    {
+        lv_obj_set_style_border_color(ic->root, lv_color_hex(0xFFFFFF), 0);
+        lv_obj_set_style_border_width(ic->root, 1, 0);
+        lv_obj_set_style_border_opa(ic->root, LV_OPA_COVER, 0);
+    }
 
-    int32_t cx = size / 2;
-    ic->stem = make_rect(ic->root, 2, smax(10, size * 60 / 100), 1, 0x0284C7, LV_OPA_COVER);
-    lv_obj_align(ic->stem, LV_ALIGN_CENTER, -1, 0);
+    int32_t inner = size - (show_badge ? 2 : 0);
+    int32_t u = smax(2, size / 10);
+    int32_t cx = (inner - u) / 2;
+    int32_t cy = inner / 2;
 
-    int32_t asz = smax(8, size * 36 / 100);
-    ic->top_arc = make_arc(ic->root, asz, 2, 260, 100, 0x0284C7, LV_OPA_COVER);
-    lv_obj_set_pos(ic->top_arc, cx - 2, size * 20 / 100);
+    const struct
+    {
+        int32_t x;
+        int32_t y;
+        int32_t w;
+        int32_t h;
+    } k_ble_rects[11] = {
+        {cx,         cy - 3 * u - u / 2, u, 7 * u}, /* 中轴竖杆 */
+        {cx + u,     cy - 3 * u,         u, u},     /* 右上菱形 > */
+        {cx + 2 * u, cy - 2 * u,         u, u},
+        {cx + u,     cy - u,             u, u},
+        {cx + u,     cy,                 u, u},     /* 右下菱形 > */
+        {cx + 2 * u, cy + u,             u, u},
+        {cx + u,     cy + 2 * u,         u, u},
+        {cx - 2 * u, cy - 2 * u - u / 2, u, u},     /* 左上翼 */
+        {cx - u,     cy - u - u / 2,     u, u},
+        {cx - u,     cy + u / 2,         u, u},     /* 左下翼 */
+        {cx - 2 * u, cy + u + u / 2,     u, u},
+    };
 
-    ic->bot_arc = make_arc(ic->root, asz, 2, 260, 100, 0x0284C7, LV_OPA_COVER);
-    lv_obj_set_pos(ic->bot_arc, cx - 2, size * 48 / 100);
+    for (int i = 0; i < 11; i++)
+    {
+        ic->parts[i] = make_rect(ic->root, k_ble_rects[i].w, k_ble_rects[i].h,
+                                 0, 0x475569, LV_OPA_COVER);
+        lv_obj_set_pos(ic->parts[i], k_ble_rects[i].x, k_ble_rects[i].y);
+    }
 
-    ic->off_dot = make_rect(ic->root, 6, 6, 3, 0xFB7185, LV_OPA_COVER);
+    ic->off_dot = make_rect(ic->root, 6, 6, 3, 0xEF4444, LV_OPA_COVER);
     lv_obj_set_style_border_color(ic->off_dot, lv_color_hex(0xFFFFFF), 0);
     lv_obj_set_style_border_width(ic->off_dot, 1, 0);
     lv_obj_align(ic->off_dot, LV_ALIGN_TOP_RIGHT, -1, 1);
@@ -1105,10 +1354,19 @@ void xz_jelly_ble_icon_set_connected(xz_jelly_ble_icon_t *icon, bool connected)
 {
     if (!icon)
         return;
-    uint32_t col = connected ? 0x0284C7 : 0x94A3B8;
-    lv_obj_set_style_bg_color(icon->stem, lv_color_hex(col), 0);
-    lv_obj_set_style_arc_color(icon->top_arc, lv_color_hex(col), LV_PART_MAIN);
-    lv_obj_set_style_arc_color(icon->bot_arc, lv_color_hex(col), LV_PART_MAIN);
+
+    if (icon->show_badge)
+    {
+        if (connected)
+            set_jelly_gradient(icon->root, 0x38BDF8, 0x2563EB);
+        else
+            set_jelly_gradient(icon->root, 0xCBD5E1, 0x94A3B8);
+        lv_obj_set_style_bg_opa(icon->root, connected ? 235 : 215, 0);
+    }
+
+    uint32_t fg = connected ? 0xFFFFFF : 0x475569;
+    for (int i = 0; i < 11; i++)
+        lv_obj_set_style_bg_color(icon->parts[i], lv_color_hex(fg), 0);
     obj_set_hidden(icon->off_dot, connected);
 }
 
@@ -1117,14 +1375,13 @@ lv_obj_t *xz_jelly_ble_icon_get_obj(xz_jelly_ble_icon_t *icon)
     return icon ? icon->root : NULL;
 }
 
-/* ============== 纯代码玻璃果冻风网络信号图标 ============== */
+/* ============== 纯代码高对比度网络信号柱图标（4 阶上升圆角柱） ============== */
 struct xz_jelly_net_icon
 {
     lv_obj_t *root;
-    lv_obj_t *arc_outer;
-    lv_obj_t *arc_inner;
-    lv_obj_t *dot;
+    lv_obj_t *bars[4];
     lv_obj_t *off_dot;
+    bool show_badge;
 };
 
 xz_jelly_net_icon_t *xz_jelly_net_icon_create(lv_obj_t *parent, int32_t size,
@@ -1135,22 +1392,32 @@ xz_jelly_net_icon_t *xz_jelly_net_icon_create(lv_obj_t *parent, int32_t size,
     if (!ic)
         return NULL;
 
-    ic->root = show_badge
-                   ? make_frosted_badge(parent, size, size, size / 3, 175, 1)
-                   : make_rect(parent, size, size, 0, 0x000000, LV_OPA_0);
+    ic->show_badge = show_badge;
+    ic->root = make_rect(parent, size, size, show_badge ? (size * 32 / 100) : 0,
+                         0x94A3B8, show_badge ? 215 : LV_OPA_0);
+    if (show_badge)
+    {
+        lv_obj_set_style_border_color(ic->root, lv_color_hex(0xFFFFFF), 0);
+        lv_obj_set_style_border_width(ic->root, 1, 0);
+        lv_obj_set_style_border_opa(ic->root, LV_OPA_COVER, 0);
+    }
 
-    int32_t d1 = smax(14, size * 74 / 100);
-    int32_t d2 = smax(9, size * 46 / 100);
-    ic->arc_outer = make_arc(ic->root, d1, 2, 220, 320, 0x0EA5E9, LV_OPA_COVER);
-    lv_obj_align(ic->arc_outer, LV_ALIGN_CENTER, 0, 3);
+    int32_t inner = size - (show_badge ? 2 : 0);
+    int32_t bw = smax(2, size * 12 / 100);
+    int32_t gap = smax(1, size * 9 / 100);
+    int32_t total_w = 4 * bw + 3 * gap;
+    int32_t x0 = (inner - total_w) / 2;
+    int32_t y_bot = inner - smax(2, size * 15 / 100);
+    static const int32_t k_pct[4] = {22, 38, 54, 70};
 
-    ic->arc_inner = make_arc(ic->root, d2, 2, 220, 320, 0x10B981, LV_OPA_COVER);
-    lv_obj_align(ic->arc_inner, LV_ALIGN_CENTER, 0, 4);
+    for (int i = 0; i < 4; i++)
+    {
+        int32_t bh = smax(3, inner * k_pct[i] / 100);
+        ic->bars[i] = make_rect(ic->root, bw, bh, 1, 0x475569, LV_OPA_COVER);
+        lv_obj_set_pos(ic->bars[i], x0 + i * (bw + gap), y_bot - bh);
+    }
 
-    ic->dot = make_rect(ic->root, 4, 4, 2, 0x10B981, LV_OPA_COVER);
-    lv_obj_align(ic->dot, LV_ALIGN_BOTTOM_MID, 0, -4);
-
-    ic->off_dot = make_rect(ic->root, 6, 6, 3, 0xFB7185, LV_OPA_COVER);
+    ic->off_dot = make_rect(ic->root, 6, 6, 3, 0xEF4444, LV_OPA_COVER);
     lv_obj_set_style_border_color(ic->off_dot, lv_color_hex(0xFFFFFF), 0);
     lv_obj_set_style_border_width(ic->off_dot, 1, 0);
     lv_obj_align(ic->off_dot, LV_ALIGN_TOP_RIGHT, -1, 1);
@@ -1163,14 +1430,19 @@ void xz_jelly_net_icon_set_connected(xz_jelly_net_icon_t *icon, bool connected)
 {
     if (!icon)
         return;
-    lv_obj_set_style_arc_color(icon->arc_outer,
-                               lv_color_hex(connected ? 0x0EA5E9 : 0x94A3B8),
-                               LV_PART_MAIN);
-    lv_obj_set_style_arc_color(icon->arc_inner,
-                               lv_color_hex(connected ? 0x10B981 : 0x94A3B8),
-                               LV_PART_MAIN);
-    lv_obj_set_style_bg_color(icon->dot,
-                              lv_color_hex(connected ? 0x10B981 : 0x94A3B8), 0);
+
+    if (icon->show_badge)
+    {
+        if (connected)
+            set_jelly_gradient(icon->root, 0x34D399, 0x059669);
+        else
+            set_jelly_gradient(icon->root, 0xCBD5E1, 0x94A3B8);
+        lv_obj_set_style_bg_opa(icon->root, connected ? 235 : 215, 0);
+    }
+
+    uint32_t fg = connected ? 0xFFFFFF : 0x475569;
+    for (int i = 0; i < 4; i++)
+        lv_obj_set_style_bg_color(icon->bars[i], lv_color_hex(fg), 0);
     obj_set_hidden(icon->off_dot, connected);
 }
 
@@ -1295,13 +1567,11 @@ xz_jelly_weather_icon_t *xz_jelly_weather_icon_create(lv_obj_t *parent, int32_t 
     w->root = make_rect(parent, size, size, 0, 0x000000, LV_OPA_0);
     w->cat = XZ_WEATHER_SUNNY;
 
-    /* 太阳 */
     int32_t sun_sz = smax(10, size * 48 / 100);
     w->sun = make_rect(w->root, sun_sz, sun_sz, sun_sz / 2, 0xFBBF24, LV_OPA_COVER);
     lv_obj_set_style_border_color(w->sun, lv_color_hex(0xFEF08A), 0);
     lv_obj_set_style_border_width(w->sun, 2, 0);
 
-    /* 云朵（双圆顶 + 圆角底座） */
     int32_t cl_sz = smax(9, size * 44 / 100);
     int32_t cr_sz = smax(8, size * 36 / 100);
     w->cloud_l = make_rect(w->root, cl_sz, cl_sz, cl_sz / 2, 0xFFFFFF, LV_OPA_COVER);
@@ -1314,7 +1584,6 @@ xz_jelly_weather_icon_t *xz_jelly_weather_icon_create(lv_obj_t *parent, int32_t 
                               smax(4, size * 15 / 100), 0xFFFFFF, LV_OPA_COVER);
     lv_obj_set_pos(w->cloud_base, size * 10 / 100, size * 38 / 100);
 
-    /* 雨滴 / 雪点 */
     for (int i = 0; i < 3; i++)
     {
         w->rain[i] = make_rect(w->root, 2, 5, 1, 0x0EA5E9, LV_OPA_COVER);
@@ -1325,11 +1594,9 @@ xz_jelly_weather_icon_t *xz_jelly_weather_icon_create(lv_obj_t *parent, int32_t 
                        size * ((i == 1) ? 79 : 72) / 100);
     }
 
-    /* 雷电 */
     w->bolt = build_lightning_bolt(w->root, smax(9, size * 42 / 100), 0xFBBF24);
     lv_obj_align(w->bolt, LV_ALIGN_BOTTOM_MID, 0, 0);
 
-    /* 雾/霾条 */
     for (int i = 0; i < 3; i++)
     {
         int32_t fw = size * (i == 1 ? 82 : 66) / 100;
@@ -1338,8 +1605,9 @@ xz_jelly_weather_icon_t *xz_jelly_weather_icon_create(lv_obj_t *parent, int32_t 
                      size * (24 + i * 24) / 100);
     }
 
-    /* 未知 "?" */
     w->unknown_lbl = lv_label_create(w->root);
+    if (s_jelly_font)
+        lv_obj_set_style_text_font(w->unknown_lbl, s_jelly_font, 0);
     lv_label_set_text(w->unknown_lbl, "?");
     lv_obj_set_style_text_color(w->unknown_lbl, lv_color_hex(0x0F3557), 0);
     lv_obj_center(w->unknown_lbl);
