@@ -865,12 +865,12 @@ rt_err_t xiaozhi_ui_obj_init()
                         LV_EVENT_ALL, NULL);
 #endif
 
-    // 左侧：保留白色日期（年 + 月日，内缩避开左上圆角）
+    // 左侧：保留白色日期（年 + 月日，固定容器尺寸避免 LV_SIZE_CONTENT 折叠，内缩避开左上圆角）
     lv_obj_t *st_date_row = lv_obj_create(standby_header_row);
     lv_obj_remove_style_all(st_date_row);
     lv_obj_remove_flag(st_date_row, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_flag(st_date_row, LV_OBJ_FLAG_EVENT_BUBBLE);
-    lv_obj_set_size(st_date_row, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_size(st_date_row, (int32_t)(124 * sx), (int32_t)(26 * sy));
     lv_obj_set_flex_flow(st_date_row, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(st_date_row, LV_FLEX_ALIGN_START,
                           LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -887,34 +887,35 @@ rt_err_t xiaozhi_ui_obj_init()
     lv_obj_set_style_text_font(ui_Label_day, font_medium, 0);
     lv_obj_set_style_text_color(ui_Label_day, lv_color_hex(0xFFFFFF), 0);
 
-    // 右侧：迷你果冻猫多表情 + 高对比度蓝牙 + 高对比度网络 + 圆环电池（内缩避开右上圆角）
-    lv_obj_t *st_right_row = lv_obj_create(standby_header_row);
-    lv_obj_remove_style_all(st_right_row);
-    lv_obj_remove_flag(st_right_row, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_flag(st_right_row, LV_OBJ_FLAG_EVENT_BUBBLE);
-    lv_obj_set_size(st_right_row, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(st_right_row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(st_right_row, LV_FLEX_ALIGN_END,
-                          LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(st_right_row, (int32_t)(3 * ui_s), 0);
-    lv_obj_align(st_right_row, LV_ALIGN_RIGHT_MID, (int32_t)(-20 * sx), (int32_t)(4 * sy));
+    // 右侧：直接挂在 standby_header_row 上按显式坐标从右向左排布
+    // （避免 LV_SIZE_CONTENT + LV_FLEX_ALIGN_END 导致左侧图标负坐标被裁切）
+    int32_t icon_sz = (int32_t)(20 * ui_s);
+    int32_t icon_gap = (int32_t)(4 * ui_s);
+    int32_t ring_sz = (int32_t)(26 * ui_s);
+    int32_t st_bat_x = (int32_t)(-20 * sx);
+    int32_t st_net_x = st_bat_x - ring_sz - icon_gap;
+    int32_t st_ble_x = st_net_x - icon_sz - icon_gap;
+    int32_t st_face_x = st_ble_x - icon_sz - icon_gap;
 
     g_standby_face = xz_jelly_mini_face_create(
-        st_right_row, (int32_t)(26 * ui_s), (int32_t)(22 * ui_s));
+        standby_header_row, (int32_t)(26 * ui_s), (int32_t)(22 * ui_s));
     img_emoji = xz_jelly_mini_face_get_obj(g_standby_face);
+    lv_obj_align(img_emoji, LV_ALIGN_RIGHT_MID, st_face_x, (int32_t)(4 * sy));
 
     g_standby_ble_icon = xz_jelly_ble_icon_create(
-        st_right_row, (int32_t)(20 * ui_s), true);
+        standby_header_row, icon_sz, true);
     bluetooth_icon = xz_jelly_ble_icon_get_obj(g_standby_ble_icon);
+    lv_obj_align(bluetooth_icon, LV_ALIGN_RIGHT_MID, st_ble_x, (int32_t)(4 * sy));
 
     g_standby_net_icon = xz_jelly_net_icon_create(
-        st_right_row, (int32_t)(20 * ui_s), true);
+        standby_header_row, icon_sz, true);
     network_icon = xz_jelly_net_icon_get_obj(g_standby_net_icon);
+    lv_obj_align(network_icon, LV_ALIGN_RIGHT_MID, st_net_x, (int32_t)(4 * sy));
 
     // 玻璃果冻风环形电池
-    int32_t ring_sz = (int32_t)(26 * ui_s);
-    battery_arc = lv_arc_create(st_right_row);
+    battery_arc = lv_arc_create(standby_header_row);
     lv_obj_set_size(battery_arc, ring_sz, ring_sz);
+    lv_obj_align(battery_arc, LV_ALIGN_RIGHT_MID, st_bat_x, (int32_t)(4 * sy));
     lv_arc_set_rotation(battery_arc, 270);
     lv_arc_set_bg_angles(battery_arc, 0, 360);
     lv_arc_set_value(battery_arc, g_battery_level);
@@ -1074,7 +1075,7 @@ rt_err_t xiaozhi_ui_obj_init()
     lv_label_set_text(chat_time_label, "00:00");
     lv_obj_add_style(chat_time_label, &style2, 0);
     lv_obj_set_style_text_color(chat_time_label, lv_color_hex(0xFFFFFF), 0);
-    lv_obj_align(chat_time_label, LV_ALIGN_LEFT_MID, (int32_t)(24 * sx), (int32_t)(4 * sy));
+    lv_obj_align(chat_time_label, LV_ALIGN_LEFT_MID, (int32_t)(22 * sx), (int32_t)(4 * sy));
 
     // 中间：冰透状态胶囊（略向左偏移，给右侧 蓝牙+网络+电池 留足空间）
     lv_obj_t *chat_status_pill = lv_obj_create(header_row);
@@ -1089,7 +1090,7 @@ rt_err_t xiaozhi_ui_obj_init()
     lv_obj_set_style_border_width(chat_status_pill, 1, 0);
     lv_obj_set_style_radius(chat_status_pill, (int32_t)(11 * ui_s), 0);
     lv_obj_set_style_pad_hor(chat_status_pill, (int32_t)(8 * sx), 0);
-    lv_obj_align(chat_status_pill, LV_ALIGN_CENTER, (int32_t)(-22 * sx), (int32_t)(4 * sy));
+    lv_obj_align(chat_status_pill, LV_ALIGN_CENTER, (int32_t)(-25 * sx), (int32_t)(4 * sy));
 
     global_label1 = lv_label_create(chat_status_pill);
     lv_obj_add_style(global_label1, &style2, 0);
@@ -1097,25 +1098,20 @@ rt_err_t xiaozhi_ui_obj_init()
     lv_label_set_text(global_label1, "连接中...");
     lv_obj_center(global_label1);
 
-    // 右侧：高对比度蓝牙 + 高对比度网络 + 精巧胶囊电池（内缩避开右上圆角）
-    lv_obj_t *chat_right_row = lv_obj_create(header_row);
-    lv_obj_remove_style_all(chat_right_row);
-    lv_obj_remove_flag(chat_right_row, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_flag(chat_right_row, LV_OBJ_FLAG_EVENT_BUBBLE);
-    lv_obj_set_size(chat_right_row, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-    lv_obj_set_flex_flow(chat_right_row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(chat_right_row, LV_FLEX_ALIGN_END,
-                          LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(chat_right_row, (int32_t)(3 * ui_s), 0);
-    lv_obj_align(chat_right_row, LV_ALIGN_RIGHT_MID, (int32_t)(-24 * sx), (int32_t)(4 * sy));
+    // 右侧：直接挂在 header_row 上按显式坐标从右向左排布（避免 flex 负坐标裁切）
+    int32_t chat_bat_x = (int32_t)(-22 * sx);
+    int32_t chat_net_x = chat_bat_x - OUTLINE_W_ST7789 - icon_gap;
+    int32_t chat_ble_x = chat_net_x - icon_sz - icon_gap;
 
-    g_chat_ble_icon = xz_jelly_ble_icon_create(
-        chat_right_row, (int32_t)(20 * ui_s), true);
+    g_chat_ble_icon = xz_jelly_ble_icon_create(header_row, icon_sz, true);
+    lv_obj_align(xz_jelly_ble_icon_get_obj(g_chat_ble_icon),
+                 LV_ALIGN_RIGHT_MID, chat_ble_x, (int32_t)(4 * sy));
 
-    g_chat_net_icon = xz_jelly_net_icon_create(
-        chat_right_row, (int32_t)(20 * ui_s), true);
+    g_chat_net_icon = xz_jelly_net_icon_create(header_row, icon_sz, true);
+    lv_obj_align(xz_jelly_net_icon_get_obj(g_chat_net_icon),
+                 LV_ALIGN_RIGHT_MID, chat_net_x, (int32_t)(4 * sy));
 
-    lv_obj_t *battery_outline = lv_obj_create(chat_right_row);
+    lv_obj_t *battery_outline = lv_obj_create(header_row);
     lv_obj_set_style_border_width(battery_outline, 2, 0);
     lv_obj_set_style_border_color(battery_outline, lv_color_hex(0xFFFFFF), 0);
     lv_obj_set_style_bg_color(battery_outline, lv_color_hex(0xFFFFFF), 0);
@@ -1124,6 +1120,7 @@ rt_err_t xiaozhi_ui_obj_init()
     lv_obj_set_style_radius(battery_outline, (int32_t)(9 * ui_s), 0);
     lv_obj_clear_flag(battery_outline, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_size(battery_outline, OUTLINE_W_ST7789, OUTLINE_H_ST7789);
+    lv_obj_align(battery_outline, LV_ALIGN_RIGHT_MID, chat_bat_x, (int32_t)(4 * sy));
     lv_obj_add_flag(battery_outline, LV_OBJ_FLAG_EVENT_BUBBLE);
 
 /*---------------------------------下滑菜单（深色半透保障可读性）-----------------*/
@@ -2377,7 +2374,7 @@ void xiaozhi_ui_task(void *args)
                 {
                     bool pan_on = (strcmp(msg->data, "open") == 0);
                     bool ble_on = pan_on || (g_bt_app_env.bt_connected ? true : false);
-                    bool net_on = pan_on || (g_pan_connected ? true : false);
+                    bool net_on = pan_on;
                     xiaozhi_ui_set_standby_ble(ble_on);
                     xiaozhi_ui_set_standby_net(net_on);
                 }
